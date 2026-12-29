@@ -31,13 +31,16 @@ function simple(s) {
 
 const spent = new Set(); // models that hit a limit in this run
 const slow = new Set(); // models that gave no answer in time: asked last from then on
+let giveUp = 0; // when to stop trying Gemini and use the local model
 async function gemini(system, user, schema, { temperature = 0.3 } = {}) {
   const errors = [], shape = `\n\nAnswer with one JSON object that fits this JSON Schema:\n${JSON.stringify(simple(schema))}`;
+  giveUp ||= Date.now() + Number(process.env.GEMINI_MAX_MS || 300000);
   for (const pause of [0, 15, 30, 60]) { // free models are often busy for a moment: try each, then wait
     if (pause && MODELS.every((m) => spent.has(m))) break;
     if (pause) await new Promise((r) => setTimeout(r, pause * 1000));
     for (const model of [...MODELS].sort((a, b) => slow.has(a) - slow.has(b))) {
       if (spent.has(model)) continue;
+      if (Date.now() > giveUp) throw new Error("busy for too long");
       const t = Date.now();
       const res = await fetch(`${GEMINI}/${model}:generateContent`, {
         method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY }, signal: AbortSignal.timeout(70000),

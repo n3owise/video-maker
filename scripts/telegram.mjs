@@ -22,7 +22,7 @@ const topics = () => readFileSync("topics.txt", "utf8").split(/\r?\n/).filter((r
 const names = () => topics().map((t, i) => `${i + 1}. ${t.split("|")[0].trim()}`).join("\n");
 const dispatch = (topic) => execFileSync("gh", ["workflow", "run", "make-video.yml", "-R", REPO, "--json"], { input: JSON.stringify(topic ? { topic } : {}), stdio: ["pipe", "ignore", "inherit"] });
 
-const HELP = "Send me a topic and I will make a video about it (about 3 to 6 minutes, plus up to 10 minutes before I notice your message).\n\nFor exact facts, add them after a |\nExample: PPF kya hai | fact one ; fact two\n\n/next  make the next topic from the list\n/list  show the list\n/add <topic>  add to the list without making it now";
+const HELP = "Send me a topic and I will make a video about it (usually 3 to 10 minutes, up to 25 when the free AI is busy). I look for messages about every 10 minutes, sometimes later.\n\nFor exact facts, add them after a |\nExample: PPF kya hai | fact one ; fact two\n\n/next  make the next topic from the list\n/list  show the list\n/add <topic>  add to the list without making it now";
 
 /** What one message asks for. */
 export function read(text = "") {
@@ -58,7 +58,7 @@ async function poll() {
       if (making++) { await say("One video at a time, please. Send this again when the first one arrives, or use /add."); continue; }
       if (a.do === "next" && !topics().length) { await say("The list is empty. Send me a topic."); continue; }
       dispatch(a.topic);
-      await say(`Making it now: ${(a.topic ?? topics()[0]).split("|")[0].trim()}\nYou will get it here in about 3 to 6 minutes.`);
+      await say(`Making it now: ${(a.topic ?? topics()[0]).split("|")[0].trim()}\nYou will get it here, usually in 3 to 10 minutes, or up to 25 when the free AI is busy.`);
     }
   }
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `added=${added}\n`);

@@ -2,7 +2,7 @@ name: Read Telegram
 
 on:
   schedule:
-    - cron: "*/10 * * * *" # GitHub may start it late
+    - cron: "3-59/10 * * * *" # off the busy round minutes; GitHub may still start it late
   workflow_dispatch:
     inputs:
       link_code:
