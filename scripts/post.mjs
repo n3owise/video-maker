@@ -1,5 +1,6 @@
 // Posts one approved video to YouTube Shorts and Instagram Reels.
 //   node scripts/post.mjs <folder with post.json and the .mp4> <id>   post it; posted.txt remembers what is done
+//   node scripts/post.mjs check                                       sign in to both and post nothing
 //   node scripts/post.mjs refresh                                     keep the Instagram token alive (it lasts 60 days)
 // Secrets: YT_CLIENT_ID, YT_CLIENT_SECRET, YT_REFRESH_TOKEN, IG_TOKEN, STATE_KEY. Logs are public: never print them.
 import { execFileSync } from "node:child_process";
@@ -19,11 +20,15 @@ async function call(step, url, opt = {}) {
 }
 
 // ---- YouTube
-export async function youtube(file, post) {
+async function ytAuth() {
   const { d: t } = await call("YouTube sign-in", OAUTH, { method: "POST", body: new URLSearchParams({ client_id: env.YT_CLIENT_ID, client_secret: env.YT_CLIENT_SECRET, refresh_token: env.YT_REFRESH_TOKEN, grant_type: "refresh_token" }) });
   const auth = { authorization: `Bearer ${t.access_token}` };
   const { d: me } = await call("YouTube channel", `${G}/youtube/v3/channels?part=id&mine=true`, { headers: auth });
   if (me.items?.[0]?.id !== YT_CHANNEL) throw new Error("YouTube: signed in to a different channel, so nothing was posted");
+  return auth;
+}
+export async function youtube(file, post) {
+  const auth = await ytAuth();
   const body = readFileSync(file), clean = (s) => s.replace(/[<>]/g, "");
   const { res } = await call("YouTube start", `${G}/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status`, {
     method: "POST", headers: { ...auth, "content-type": "application/json", "x-upload-content-type": "video/mp4", "x-upload-content-length": String(body.length) },
@@ -61,12 +66,16 @@ async function igToken() {
     saveToken(d.access_token); return d.access_token;
   } catch (e) { console.log(`  ${e.message}`); return token; }
 }
-export async function instagram(videoUrl, post, pause = 10000) {
+async function igAccount() {
   const token = await igToken(), headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
   const base = isOld(token) ? IG : FB;
   const { d: who } = await call("Instagram account", isOld(token) ? `${IG}/me?fields=user_id,username` : `${FB}/me/assigned_instagram_accounts?fields=id,username&limit=100`, { headers });
   const me = (who.data ?? [who]).find((a) => a.username === IG_NAME), user = me?.user_id ?? me?.id;
   if (!user) throw new Error("Instagram: signed in to a different account, so nothing was posted");
+  return { base, headers, user };
+}
+export async function instagram(videoUrl, post, pause = 10000) {
+  const { base, headers, user } = await igAccount();
   const { d: box } = await call("Instagram start", `${base}/${user}/media`, { method: "POST", headers, body: JSON.stringify({ media_type: "REELS", video_url: videoUrl, caption: post.instagram_caption.slice(0, 2200), share_to_feed: true, is_ai_generated: true }) });
   for (let i = 0; ; i++) {
     const { d } = await call("Instagram check", `${base}/${box.id}?fields=status_code,status`, { headers });
@@ -108,5 +117,7 @@ async function main(dir, id) {
 }
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const [a, id] = process.argv.slice(2);
-  if (a === "refresh") { if (env.IG_TOKEN && env.STATE_KEY) await igToken(); } else await main(a, id);
+  if (a === "check") {
+    for (const [where, go] of [["YouTube", ytAuth], ["Instagram", igAccount]]) await go().then(() => console.log(`✅ ${where}: signed in to the right account`), (e) => { console.log(`❌ ${e.message}`); process.exitCode = 1; });
+  } else if (a === "refresh") { if (env.IG_TOKEN && env.STATE_KEY) await igToken(); } else await main(a, id);
 }
