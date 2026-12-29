@@ -83,7 +83,7 @@ export function grow(s) {
   const at = (y) => (kind === "sip" ? amount * (((1 + i) ** (y * 12) - 1) / i) * (1 + i) : amount * (1 + rate / 100) ** y);
   const v = at(years), a = words(amount), y = words(years), p = words(rate);
   const near = (x, n) => Math.round(x / n) * n;
-  const [num, unit, hindi] = v >= 1e7 ? [near(v / 1e7, 0.1), " crore", "करोड़"] : v >= 1e5 ? [near(v / 1e5, v >= 1e6 ? 1 : 0.1), " lakh", "लाख"] : [near(v, v >= 1e4 ? 1000 : v >= 1000 ? 100 : 5), "", ""];
+  const [num, unit, hindi] = v >= 1e7 ? [near(v / 1e7, 0.1), " crore", "करोड़"] : v >= 1e5 ? [near(v / 1e5, v >= 1e6 ? 1 : 0.1), " lakh", "लाख"] : [near(v, v >= 1e4 ? 1000 : v >= 1000 ? 100 : 1), "", ""];
   const n = +num.toFixed(1), result = `${words(n)}${hindi ? ` ${hindi}` : ""}`;
   s.points = Array.from({ length: 7 }, (_, k) => ({ put: kind === "sip" ? (amount * 12 * years * k) / 6 : amount, value: at((years * k) / 6) }));
   Object.assign(s, { value: n, unit, note: kind === "inflation" ? `${rate}% mehngai maan kar` : `${rate}% return maan kar, guaranteed nahi` });
