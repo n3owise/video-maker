@@ -8,7 +8,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, write
 import { pathToFileURL } from "node:url";
 
 const env = process.env, YT_CHANNEL = "UCAqVzyf1p5WZMbM-GZYJzUA", IG_NAME = "mr.finance.guru";
-const IG = env.IG_API ?? "https://graph.instagram.com/v27.0", G = env.GOOGLE_API ?? "https://www.googleapis.com", OAUTH = env.GOOGLE_OAUTH ?? "https://oauth2.googleapis.com/token";
+const IG = env.IG_API ?? "https://graph.instagram.com/v27.0", FB = env.FB_API ?? "https://graph.facebook.com/v27.0", G = env.GOOGLE_API ?? "https://www.googleapis.com", OAUTH = env.GOOGLE_OAUTH ?? "https://oauth2.googleapis.com/token";
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Errors name the step and the platform's own short reason, never the request, which holds the token. */
 async function call(step, url, opt = {}) {
@@ -50,7 +50,10 @@ export function saveToken(token) {
   mkdirSync("state", { recursive: true });
   writeFileSync(STATE, JSON.stringify({ seed: seed(), at: Date.now(), iv: iv.toString("base64"), tag: c.getAuthTag().toString("base64"), data: data.toString("base64") }) + "\n");
 }
+/** Instagram Login keys start with "IG" and need renewing. Unified Login keys do not, and use Facebook's address. */
+const isOld = (token) => token.startsWith("IG");
 async function igToken() {
+  if (!isOld(env.IG_TOKEN)) return env.IG_TOKEN;
   const { token, at } = loadToken();
   if (Date.now() - at < 7 * 864e5) return token;
   try { // a token younger than a day cannot be renewed yet
@@ -60,17 +63,19 @@ async function igToken() {
 }
 export async function instagram(videoUrl, post, pause = 10000) {
   const token = await igToken(), headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
-  const { d: me } = await call("Instagram account", `${IG}/me?fields=user_id,username`, { headers });
-  if (me.username !== IG_NAME) throw new Error("Instagram: signed in to a different account, so nothing was posted");
-  const { d: box } = await call("Instagram start", `${IG}/${me.user_id}/media`, { method: "POST", headers, body: JSON.stringify({ media_type: "REELS", video_url: videoUrl, caption: post.instagram_caption.slice(0, 2200), share_to_feed: true, is_ai_generated: true }) });
+  const base = isOld(token) ? IG : FB;
+  const { d: who } = await call("Instagram account", isOld(token) ? `${IG}/me?fields=user_id,username` : `${FB}/me/assigned_instagram_accounts?fields=id,username&limit=100`, { headers });
+  const me = (who.data ?? [who]).find((a) => a.username === IG_NAME), user = me?.user_id ?? me?.id;
+  if (!user) throw new Error("Instagram: signed in to a different account, so nothing was posted");
+  const { d: box } = await call("Instagram start", `${base}/${user}/media`, { method: "POST", headers, body: JSON.stringify({ media_type: "REELS", video_url: videoUrl, caption: post.instagram_caption.slice(0, 2200), share_to_feed: true, is_ai_generated: true }) });
   for (let i = 0; ; i++) {
-    const { d } = await call("Instagram check", `${IG}/${box.id}?fields=status_code,status`, { headers });
+    const { d } = await call("Instagram check", `${base}/${box.id}?fields=status_code,status`, { headers });
     if (d.status_code === "FINISHED") break;
     if (d.status_code === "ERROR" || d.status_code === "EXPIRED" || i > 40) throw new Error(`Instagram could not use the video: ${String(d.status ?? d.status_code).slice(0, 200)}`);
     await wait(pause);
   }
-  const { d: done } = await call("Instagram publish", `${IG}/${me.user_id}/media_publish`, { method: "POST", headers, body: JSON.stringify({ creation_id: box.id }) });
-  const link = await call("Instagram link", `${IG}/${done.id}?fields=permalink`, { headers }).catch(() => null);
+  const { d: done } = await call("Instagram publish", `${base}/${user}/media_publish`, { method: "POST", headers, body: JSON.stringify({ creation_id: box.id }) });
+  const link = await call("Instagram link", `${base}/${done.id}?fields=permalink`, { headers }).catch(() => null);
   return link?.d.permalink ?? `https://www.instagram.com/${IG_NAME}/`;
 }
 
