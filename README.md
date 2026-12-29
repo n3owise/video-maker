@@ -7,7 +7,7 @@ motion graphics, voiceover, music and sound effects. Runs free on GitHub Actions
 
 Add topics to `topics.txt`, one per line, in Hindi, English or Hinglish. Each
 run takes the top one, makes the video and a text file with a YouTube title,
-description and Instagram caption, uploads both to a private Oracle bucket and moves the topic to `done.md`. The daily schedule is paused in the workflow file. A topic that fails goes to the end of the list.
+description and Instagram caption, uploads both to a private Oracle bucket and moves the topic to `done.md`. One topic a day is made at about 6 pm in India (three start times, because GitHub can skip one), and nothing is posted until you tap OK in Telegram. A topic that fails goes to the end of the list.
 
 To make one now: Actions > **Make a video** > **Run workflow**. Leave the topic empty
 to use the list, or type one.

@@ -1,9 +1,10 @@
 name: Make a video
 
 on:
-  # Paused while the video style is being finalised. Uncomment for a daily video.
-  # schedule:
-  #   - cron: "17 1 * * *" # every day at 6:47 am in India; GitHub may start it late
+  schedule: # one video a day from topics.txt, about 6 pm in India
+    - cron: "3 12 * * *" # 5:33 pm in India
+    - cron: "47 12 * * *" # GitHub sometimes skips or delays a start: two more tries, which stop if today's video exists
+    - cron: "47 13 * * *"
   workflow_dispatch:
     inputs:
       topic:
@@ -16,9 +17,10 @@ on:
 
 permissions:
   contents: write # to tick topics off the list
+  actions: read # to see whether today's video exists
 
 concurrency:
-  group: make-video
+  group: make-video-${{ github.event_name }} # the daily video never pushes out one you asked for
 
 jobs:
   make:
@@ -37,7 +39,9 @@ jobs:
         id: pick
         env:
           TYPED: ${{ inputs.topic }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && bash scripts/made-today.sh schedule; then echo "Today's video is already made"; exit 0; fi
           topic="${TYPED:-$(node scripts/queue.mjs next)}"
           if [ -z "$topic" ]; then echo "::warning::topics.txt is empty. Add topics to get more videos."; exit 0; fi
           { echo "topic<<END_OF_TOPIC"; printf '%s\n' "$topic"; echo "END_OF_TOPIC"; } >> "$GITHUB_OUTPUT"
