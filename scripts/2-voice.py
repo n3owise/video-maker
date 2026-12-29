@@ -1,42 +1,31 @@
-"""script.json -> one wav per scene + word timings (props.json for Remotion)."""
-import difflib, json, os, re, sys, wave
+"""script.json -> one Hindi wav per spoken line, with start times (props.json for Remotion)."""
+import json, os, sys
 import numpy as np
-from faster_whisper import WhisperModel
-from piper import PiperVoice, SynthesisConfig
+import soundfile as sf
+from kokoro_onnx import Kokoro
 
 script_file, out_dir, props_file = sys.argv[1:4]
-script = json.load(open(script_file))
-voice = PiperVoice.load(os.path.expanduser(os.environ.get(
-    "PIPER_VOICE", "~/.piper/models/en_US-lessac-medium.onnx")))
-whisper = WhisperModel(os.environ.get("WHISPER_MODEL", "small.en"), device="cpu", compute_type="int8")
-norm = lambda w: re.sub(r"[^a-z0-9]", "", w.lower())
+script = json.load(open(script_file, encoding="utf-8"))
+kokoro = Kokoro("models/voice/kokoro.onnx", "models/voice/voices.bin")
+VOICE = os.environ.get("HINDI_VOICE", "hm_omega")  # also hm_psi, hf_alpha, hf_beta
+LEAD, GAP = 0.45, 0.28  # silence before the first line and between items
 
+total = 0
 for i, sc in enumerate(script["scenes"]):
-    path = os.path.join(out_dir, f"voice-{i}.wav")
-    with wave.open(path, "wb") as w:
-        voice.synthesize_wav(sc["say"], w, syn_config=SynthesisConfig(length_scale=1.0))
-    with wave.open(path) as w:
-        rate, pcm = w.getframerate(), np.frombuffer(w.readframes(w.getnframes()), np.int16) / 32768
-    dur = len(pcm) / rate
-    # Whisper wants 16 kHz samples.
-    audio = np.interp(np.arange(0, dur, 1 / 16000), np.arange(len(pcm)) / rate, pcm).astype(np.float32)
-    segs, _ = whisper.transcribe(audio, language="en", word_timestamps=True, beam_size=1)
-    heard = [(norm(w.word), w.start, w.end) for s in segs for w in s.words]
-    words = sc["say"].split()
-    # Show the script's own words; borrow timing from what Whisper heard.
-    starts = [None] * len(words)
-    m = difflib.SequenceMatcher(None, [norm(w) for w in words], [h[0] for h in heard], autojunk=False)
-    for b in m.get_matching_blocks():
-        for k in range(b.size):
-            starts[b.a + k] = heard[b.b + k][1]
-    matched = sum(s is not None for s in starts)
-    if starts[0] is None: starts[0] = 0.0
-    known = [k for k, s in enumerate(starts) if s is not None] + [len(words)]
-    ends = starts + [dur]
-    for a, b in zip(known, known[1:]):
-        for k in range(a + 1, b):
-            starts[k] = ends[a] + (ends[b] - ends[a]) * (k - a) / (b - a)
-    sc["words"] = [{"text": w, "start": round(s, 3)} for w, s in zip(words, starts)]
-    sc["voiceSeconds"] = round(dur, 3)
-    print(f"  scene {i + 1}: {dur:.1f}s, {matched}/{len(words)} words matched")
-json.dump(script, open(props_file, "w"), indent=2)
+    t = LEAD
+    for j, line in enumerate(sc.get("items") or [sc]):
+        audio, rate = kokoro.create(line["say"], voice=VOICE, speed=1.05, lang="hi")
+        loud = np.flatnonzero(np.abs(audio) > 0.01)
+        if len(loud) < rate // 2:
+            raise SystemExit(f"No speech was made for: {line['say']}")
+        audio = audio[max(0, loud[0] - rate // 50): loud[-1] + rate // 12]
+        audio = audio * min(8.0, 0.18 / np.sqrt(np.mean(audio ** 2)))  # even loudness across lines
+        over = np.abs(audio) > 0.6  # soft limiter: round off peaks instead of clipping
+        audio[over] = np.sign(audio[over]) * (0.6 + 0.3 * np.tanh((np.abs(audio[over]) - 0.6) / 0.3))
+        line["wav"] = f"voice-{i}-{j}.wav"
+        sf.write(os.path.join(out_dir, line["wav"]), audio, rate)
+        line["at"], t = round(t, 3), t + len(audio) / rate + GAP
+    sc["seconds"] = round(t - GAP + (1.5 if sc["type"] == "outro" else 0.55), 3)
+    total += sc["seconds"]
+print(f"  {total:.1f}s of video, voice {VOICE}")
+json.dump(script, open(props_file, "w", encoding="utf-8"), ensure_ascii=False)

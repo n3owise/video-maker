@@ -1,27 +1,20 @@
 name: Make a video
 
 on:
+  schedule:
+    - cron: "17 1 * * *" # every day at 6:47 am in India; GitHub may start it late
   workflow_dispatch:
     inputs:
       topic:
-        description: Topic
-        required: true
-      point1:
-        description: Key point 1 (a true fact; the LLM only rewords it)
-        required: true
-      point2:
-        description: Key point 2
-        required: true
-      point3:
-        description: Key point 3
-        required: true
+        description: Leave empty to use the next topic in topics.txt
+        required: false
       public_copy:
         description: Also attach the video to this public run for 1 day
         type: boolean
         default: false
 
 permissions:
-  contents: read
+  contents: write # to tick topics off the list
 
 concurrency:
   group: make-video
@@ -29,65 +22,86 @@ concurrency:
 jobs:
   make:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     env:
       LLAMA_BUILD: b13792
-      LLM_REPO: unsloth/Qwen3.5-4B-GGUF
-      LLM_FILE: Qwen3.5-4B-Q4_K_M.gguf
-      VOICE_URL: https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx
-      PIPER_VOICE: ${{ github.workspace }}/models/voice/en_US-lessac-medium.onnx
-      HF_HOME: ${{ github.workspace }}/models/hf
+      LLM_URL_FILE: https://huggingface.co/unsloth/gemma-4-12b-it-GGUF/resolve/main/gemma-4-12b-it-Q4_K_M.gguf
+      VOICE_URL: https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
     steps:
       - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
+      - name: Pick the topic
+        id: pick
+        env:
+          TYPED: ${{ inputs.topic }}
+        run: |
+          topic="${TYPED:-$(node scripts/queue.mjs next)}"
+          if [ -z "$topic" ]; then echo "::warning::topics.txt is empty. Add topics to get more videos."; exit 0; fi
+          { echo "topic<<END_OF_TOPIC"; printf '%s\n' "$topic"; echo "END_OF_TOPIC"; } >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v7
+        if: steps.pick.outputs.topic
         with:
           node-version: 24
           cache: npm
       - uses: astral-sh/setup-uv@v10.4.2
+        if: steps.pick.outputs.topic
 
       - name: Reuse downloaded models
+        if: steps.pick.outputs.topic
         id: models
         uses: actions/cache@v6
         with:
           path: models
-          key: models-qwen3.5-4b-lessac-${{ env.LLAMA_BUILD }}-v1
-
+          key: models-gemma4-12b-kokoro-${{ env.LLAMA_BUILD }}-v1
       - name: Download models
-        if: steps.models.outputs.cache-hit != 'true'
+        if: steps.pick.outputs.topic && steps.models.outputs.cache-hit != 'true'
         run: |
           mkdir -p models/voice models/llama
-          curl -fsSL --retry 3 -o "models/$LLM_FILE" "https://huggingface.co/$LLM_REPO/resolve/main/$LLM_FILE"
-          curl -fsSL --retry 3 -o "$PIPER_VOICE" "$VOICE_URL"
-          curl -fsSL --retry 3 -o "$PIPER_VOICE.json" "$VOICE_URL.json"
+          curl -fsSL --retry 3 -o models/gemma-4-12b-it-Q4_K_M.gguf "$LLM_URL_FILE"
+          curl -fsSL --retry 3 -o models/voice/kokoro.onnx "$VOICE_URL/kokoro-v1.0.onnx"
+          curl -fsSL --retry 3 -o models/voice/voices.bin "$VOICE_URL/voices-v1.0.bin"
           curl -fsSL --retry 3 "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA_BUILD/llama-$LLAMA_BUILD-bin-ubuntu-x64.tar.gz" | tar xz -C models/llama --strip-components=1
 
       - name: Install
+        if: steps.pick.outputs.topic
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
           npm ci --no-audit --no-fund
           uv venv -q --python 3.12 .venv && uv pip install -q --python .venv/bin/python -r requirements.txt
           npx remotion browser ensure
           echo "$GITHUB_WORKSPACE/models/llama" >> "$GITHUB_PATH"
 
-      # Inputs go through the environment, never straight into the shell.
+      # The topic goes through the environment, never straight into the shell.
       - name: Make the video and upload it
+        if: steps.pick.outputs.topic
+        id: video
         env:
-          TOPIC: ${{ inputs.topic }}
-          P1: ${{ inputs.point1 }}
-          P2: ${{ inputs.point2 }}
-          P3: ${{ inputs.point3 }}
+          TOPIC: ${{ steps.pick.outputs.topic }}
           OCI_UPLOAD_URL: ${{ secrets.OCI_UPLOAD_URL }}
         run: |
           test -n "$OCI_UPLOAD_URL" || { echo "::error::The OCI_UPLOAD_URL secret is missing"; exit 1; }
-          npm run -s make -- "$TOPIC" "$P1" "$P2" "$P3"
+          npm run -s make -- "$TOPIC"
 
-      - name: Check the video
-        run: ffprobe -v error -show_entries stream=codec_name,width,height:format=duration,size -of default=nw=1 out/*/*.mp4
+      # Finished topics move to done.md; a failed one goes to the end of the list.
+      - name: Update the topic list
+        if: always() && steps.pick.outputs.topic && !inputs.topic && steps.video.outcome != 'skipped' && steps.video.outcome != 'cancelled'
+        env:
+          TOPIC: ${{ steps.pick.outputs.topic }}
+          FILE: ${{ steps.video.outputs.file }}
+          RESULT: ${{ steps.video.outcome }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for try in 1 2 3; do
+            git fetch -q origin "$GITHUB_REF_NAME" && git reset -q --hard FETCH_HEAD
+            if [ "$RESULT" = success ]; then node scripts/queue.mjs done "$TOPIC" "$FILE"; else node scripts/queue.mjs later "$TOPIC"; fi
+            git add topics.txt done.md
+            git diff --cached --quiet && exit 0
+            git commit -q -m "Topic list: $RESULT" && git push -q origin "HEAD:$GITHUB_REF_NAME" && exit 0
+            sleep 3
+          done
+          exit 1
 
       - name: Attach a public copy
-        if: inputs.public_copy
+        if: inputs.public_copy && steps.video.outcome == 'success'
         uses: actions/upload-artifact@v7
         with:
           name: video
