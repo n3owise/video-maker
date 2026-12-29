@@ -5,9 +5,9 @@ motion graphics, voiceover, music and sound effects. Runs free on GitHub Actions
 
 ## Use it
 
-Add topics to `topics.txt`, one per line, in Hindi, English or Hinglish. Every
-morning GitHub takes the top one, makes the video, uploads it to a private Oracle
-bucket and moves the topic to `done.md`. A topic that fails goes to the end of the list.
+Add topics to `topics.txt`, one per line, in Hindi, English or Hinglish. Each
+run takes the top one, makes the video, uploads it to a private Oracle bucket and
+moves the topic to `done.md`. The daily schedule is paused in the workflow file. A topic that fails goes to the end of the list.
 
 To make one now: Actions > **Make a video** > **Run workflow**. Leave the topic empty
 to use the list, or type one.

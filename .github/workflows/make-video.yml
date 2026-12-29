@@ -1,8 +1,9 @@
 name: Make a video
 
 on:
-  schedule:
-    - cron: "17 1 * * *" # every day at 6:47 am in India; GitHub may start it late
+  # Paused while the video style is being finalised. Uncomment for a daily video.
+  # schedule:
+  #   - cron: "17 1 * * *" # every day at 6:47 am in India; GitHub may start it late
   workflow_dispatch:
     inputs:
       topic:
