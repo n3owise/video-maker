@@ -45,6 +45,8 @@ await step("Making the video", () => run(render[0], render.slice(1)));
 if (post) {
   const text = `YOUTUBE TITLE\n${post.youtube_title}\n\nYOUTUBE DESCRIPTION\n${post.youtube_description}\n\nINSTAGRAM CAPTION\n${post.instagram_caption}\n`;
   writeFileSync(`${dir}/${job}.txt`, text); console.log(text);
+  // What Telegram shows and scripts/post.mjs posts.
+  writeFileSync(`${dir}/post.json`, JSON.stringify({ ...post, script: scenes.flatMap((s) => (s.items ?? [s]).map((l) => l.say)).filter(Boolean) }, null, 2));
 }
 console.log(`  ${video} (${(statSync(video).size / 1e6).toFixed(1)} MB)`);
 

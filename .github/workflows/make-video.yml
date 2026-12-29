@@ -90,6 +90,17 @@ jobs:
           test -n "$OCI_UPLOAD_URL" || { echo "::error::The OCI_UPLOAD_URL secret is missing"; exit 1; }
           npm run -s make -- "$TOPIC"
 
+      # Kept until you tap OK. The repository is public, so signed-in GitHub users could download it.
+      - name: Keep it for posting
+        if: steps.video.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: post
+          path: |
+            out/*/*.mp4
+            out/*/post.json
+          retention-days: 14
+
       - name: Send it to Telegram
         if: always() && steps.pick.outputs.topic
         env:
@@ -98,7 +109,7 @@ jobs:
           FILE: ${{ steps.video.outputs.file }}
           RESULT: ${{ steps.video.outcome }}
         run: |
-          if [ "$RESULT" = success ]; then job="${FILE%.mp4}"; node scripts/telegram.mjs send "out/$job/$FILE" "out/$job/$job.txt"
+          if [ "$RESULT" = success ]; then job="${FILE%.mp4}"; node scripts/telegram.mjs send "out/$job/$FILE" "out/$job/post.json" "$GITHUB_RUN_ID"
           else node scripts/telegram.mjs say "Sorry, this video could not be made. Please try again, or add your own facts after a | in the topic."; fi
 
       # Finished topics move to done.md; a failed one goes to the end of the list.

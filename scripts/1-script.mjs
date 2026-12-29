@@ -203,6 +203,8 @@ export async function writeScript(line, outFile) {
       for (const x of [s.hook, ...s.scenes]) for (const y of [x, ...(x.items ?? [])]) for (const k of ["picture", "detail", "from_picture", "to_picture"]) if (y[k] && !PICTURES.includes(y[k])) y[k] = PICTURES.find((n) => n.includes(y[k]) || y[k].includes(n)) ?? "light-bulb";
       tidy(s, facts);
       [bad, soft] = problems(s, facts);
+      // The backup model once put an investing sum into a video about ITR.
+      if (s.scenes.some((x) => x.type === "growth") && !/invest|nivesh|sip|fund|bachat|bacha|sav|\bfd\b|\brd\b|ppf|nps|return|interest|byaj|inflation|mehengai|compound|loan|emi|gold|sona/i.test(topic)) bad.push("the growth scene does not belong to this topic: use another scene type");
       if (soft.length) console.log(`  could be better: ${soft.join("; ")}`);
       if (!bad.length && (!soft.length || i)) break; // one extra try for style, more only for real faults
       if (bad.length) console.log(`  must fix: ${bad.join("; ")}`);
@@ -211,7 +213,7 @@ export async function writeScript(line, outFile) {
     }
     if (bad.length) throw new Error(`Script still had problems: ${bad.join("; ")}`);
     const { post } = s, tags = [...new Set([...post.hashtags, "Shorts"])].map((t) => `#${t}`).join(" ");
-    const note = "Sirf education ke liye, investment ya tax advice nahi.";
+    const note = "Yeh video AI ki madad se bana hai. Sirf education ke liye, investment ya tax advice nahi.";
     const out = {
       topic, file: s.file_name, sources, facts,
       post: { youtube_title: post.youtube_title, youtube_description: `${post.description}\n\n${note}\n\n${tags}`, instagram_caption: `${post.instagram_caption}\n\n${note}\n\n${tags.replace(" #Shorts", " #Reels")}` },

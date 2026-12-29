@@ -1,0 +1,60 @@
+name: Post an approved video
+
+on:
+  schedule:
+    - cron: "23 4 * * 1" # weekly: renews the Instagram token
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: The "Make a video" run whose video to post
+        required: true
+
+permissions:
+  contents: write # posted.txt, and the short-lived public copy for Instagram
+  actions: read # to fetch the video
+
+concurrency:
+  group: post
+
+jobs:
+  post:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ inputs.run_id }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+      YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+      YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+      IG_TOKEN: ${{ secrets.IG_TOKEN }}
+      STATE_KEY: ${{ secrets.STATE_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Renew the Instagram token
+        if: ${{ !inputs.run_id }}
+        run: node scripts/post.mjs refresh
+      - name: Post
+        if: inputs.run_id
+        id: post
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || exit 1
+          gh run download "$RUN_ID" -n post -D "$RUNNER_TEMP/post"
+          node scripts/post.mjs "$RUNNER_TEMP/post" "$RUN_ID"
+      - name: Remember what was posted
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for f in posted.txt state; do [ -e "$f" ] && git add "$f"; done
+          git diff --cached --quiet && exit 0
+          git commit -qm "Posting log"
+          for try in 1 2 3; do git pull -q --rebase origin "$GITHUB_REF_NAME" && git push -q origin "HEAD:$GITHUB_REF_NAME" && exit 0; sleep 3; done
+          exit 1
+      - name: Tell the owner
+        if: always() && inputs.run_id
+        env:
+          FAILED: ${{ steps.post.outputs.failed }}
+        run: node scripts/telegram.mjs posted "$RUNNER_TEMP/post/result.txt" "$RUN_ID" "$FAILED"
