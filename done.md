@@ -2,3 +2,4 @@
 - 2026-12-29: ब्लैक होल कैसे बनता है (`2026-12-29-black-hole-formation-process.mp4`)
 - 2026-12-29: SIP kya hai aur kaise kaam karta hai (`2026-12-29-sip-ka-asli-game.mp4`)
 - 2026-12-29: Inflation tumhare paise ko kaise chhota karti hai (`2026-12-29-inflation-money-value.mp4`)
+- 2026-12-29: Stock market kya hai aur kaise chalta hai (`2026-12-29-stock-market-basics.mp4`)
