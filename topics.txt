@@ -4,7 +4,6 @@
 #   Example: My topic | first fact ; second fact ; third fact
 # Lines starting with # are ignored.
 
-ब्लैक होल कैसे बनता है
 Octopus ke 3 dil kyu hote hai
 शहद कभी खराब क्यों नहीं होता
 How do volcanoes erupt
