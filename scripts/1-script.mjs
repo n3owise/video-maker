@@ -145,6 +145,15 @@ function problems(s, facts) {
   return [bad, soft];
 }
 
+const checkSchema = obj({ problems: list(obj({ line: int(1, 30), why: str(200, 5) }), 0, 6) });
+const CHECK = `You are a strict fact checker for short Indian finance videos, spoken in Hinglish. You get the facts and the numbered lines a voice will say, one after another, with no subtitles. List only real problems, at most 6:
+- a line says something the facts do not support, or that is wrong or outdated in India
+- a line is too broad ("anyone", "always") when the rule has limits, or implies that one group cannot use something it can use
+- a line tells the viewer what to choose, buy or do with their money (asking to follow is fine)
+- a wrong belief is said without making clear that people wrongly believe it
+- a listener cannot tell what the line is about ("this is only for...") or it contradicts another line
+Lines marked (sum) are worked out by a program: skip them. Style is not a problem. If all is fine, return an empty list. why: one short plain English sentence that says what to change.`;
+
 const SYSTEM = `You write viral but honest 35-second Hinglish finance Shorts for young Indians. Fast motion graphics show what the voice says; there are no subtitles.
 
 VOICE ("say"): natural Hinglish as young Indians speak, like a smart friend: everyday Hindi mixed with common English words (पैसा, सेविंग, इन्वेस्ट, मार्केट, रिटर्न, टैक्स, सैलरी, रिस्क). Never bookish Hindi such as निवेश, मुद्रास्फीति, बचत, अर्थव्यवस्था. Write it all in Devanagari, English words too. Only short forms stay in capitals: SIP, GST, ITR, FD, RBI, SEBI. Write numbers in Hindi words. Speak to the viewer as तुम. Short punchy complete sentences, 6 to 13 words. Each line must add something new and lead to the next: question, then answer; but, so, because. Never say "this is called..." before explaining the thing. No claims or benefits that are not in the facts. No repeating, no greetings.
@@ -152,15 +161,15 @@ SCREEN TEXT (title, headline, label, from, to): Hinglish in English letters, 1 t
 
 FACTS: keep words like "often" and "around" (अक्सर, क़रीब): never turn an estimate into a fixed rule. Keep who a rule is for: "residents of India" or "salaried people" never becomes "anyone" (कोई भी, सबके लिए). If the facts have numbers, say the one or two most useful. Use only the facts given, plus everyday examples (chai, rent, phone, salary) without new numbers. Never promise returns, never name a company, fund or app to buy, never tell the viewer to buy something. Explain; do not advise.
 
-STORY: hook = a shocking or personal question that makes people stop, not "kya aap jaante hain". Then 6 or 7 scenes: the problem, how it works, an everyday example, the surprising part, what to remember. outro = one-line takeaway plus asking to follow for more.
+STORY: hook = a shocking or personal question that makes people stop, not "kya aap jaante hain". Then 6 or 7 scenes: the problem, how it works, an everyday example, the surprising part, what to remember. outro = one-line takeaway that is true for every viewer, never which product to choose, plus asking to follow for more.
 About 105 spoken words in the whole video.
 
 SCENES: at least 4 different types, never the same type twice in a row.
 - picture: one idea. picture is shown first, detail pops up halfway.
 - number: one striking number that is in the facts. value and unit.
-- steps: 3 parts in order. Each item: label, say (4 to 8 words), picture.
+- steps: 3 parts in order. Each item: label, say (4 to 8 words), picture. If the say has an amount, the label shows it: "Min ₹500", "Max ₹1.5 Lakh".
 - compare: two things side by side, each item with its own say (4 to 9 words).
-- myth: item 1 is a common wrong belief said as people say it, item 2 directly corrects that same belief and says why.
+- myth: item 1 is a common wrong belief and its say must start by blaming people for it ("लोग सोचते हैं", "सब कहते हैं"), so nobody hears it as true; item 2 directly corrects that same belief and says why.
 - chart: a price or value line. trend is its shape.
 - flow: money or goods moving from one thing to another. from = who gives it, to = who receives it; coins are drawn travelling from "from" to "to", so the direction must be true (in an IPO, money goes from the public to the company).
 - growth: a money sum over time. Give kind, amount in rupees, years, rate; the sum and its voice line are made for you. sip = every month, lumpsum = once (rate up to 12); inflation = a price rising (rate 4 to 7). Use it once when the topic is about growing or losing value over time, not otherwise.
@@ -194,9 +203,11 @@ export async function writeScript(line, outFile) {
       facts = ok.map((f) => f.fact);
     }
     const user = `Topic: ${topic}\nFacts:\n${facts.map((f) => `- ${f}`).join("\n")}`;
-    let s, bad = [], soft = [];
-    for (let i = 0; i < 3; i++) {
-      s = await ask(SYSTEM, i ? `${user}\n\nYour last version:\n${JSON.stringify(s)}\n\nFix these problems and keep what was good:\n${[...bad, ...soft].join("\n")}` : user, scriptSchema, { temperature: 0.6, max: 2200 });
+    let s, best, bad = [], soft = [];
+    for (let i = 0; i < 4; i++) {
+      const next = await ask(SYSTEM, i ? `${user}\n\nYour last version:\n${JSON.stringify(s)}\n\nFix these problems and keep what was good:\n${[...bad, ...soft].join("\n")}` : user, scriptSchema, { temperature: 0.6, max: 2200 }).catch((e) => { if (best) return null; throw e; });
+      if (!next) break; // the AI is busy: use the good version it already wrote
+      s = next;
       const broken = faults(s, scriptSchema).filter((f) => /missing|unknown type|needs/.test(f));
       if (broken.length) { bad = broken; soft = []; console.log(`  must fix: ${bad.join("; ")}`); continue; }
       for (const x of s.scenes) if (x.type === "growth") grow(x);
@@ -205,18 +216,29 @@ export async function writeScript(line, outFile) {
       [bad, soft] = problems(s, facts);
       // The backup model once put an investing sum into a video about ITR.
       if (s.scenes.some((x) => x.type === "growth") && !/invest|nivesh|sip|fund|bachat|bacha|sav|\bfd\b|\brd\b|ppf|nps|return|interest|byaj|inflation|mehengai|compound|loan|emi|gold|sona/i.test(topic)) bad.push("the growth scene does not belong to this topic: use another scene type");
+      for (const x of s.scenes) if (x.type === "myth" && !/सोच|कह|मान|लगता/.test(x.items[0].say)) bad.push(`The wrong belief must start with "लोग सोचते हैं" or "सब कहते हैं": "${x.items[0].say}"`);
+      if (!bad.length) {
+        const all = lines(s), sums = s.scenes.filter((x) => x.type === "growth").flatMap((x) => x.items);
+        const found = await ask(CHECK, `${user}\n\nLines:\n${all.map((l, n) => `${n + 1}. ${sums.includes(l) ? "(sum) " : ""}${l.say}`).join("\n")}`, checkSchema, { temperature: 0.1, max: 700 })
+          .then((c) => c.problems.map((x) => `"${all[x.line - 1]?.say ?? "script"}": ${x.why}`), () => null);
+        const warnings = found ?? ["The automatic fact check could not run. Please check every line yourself."];
+        console.log(`  fact check: ${found ? `${found.length} problems` : "did not run"}${found?.length ? ` - ${found.join("; ")}` : ""}`);
+        if (!best || warnings.length <= best.warnings.length) best = { s: structuredClone(s), warnings };
+        if (found?.length) soft.push(...found);
+      }
       if (soft.length) console.log(`  could be better: ${soft.join("; ")}`);
-      if (!bad.length && (!soft.length || i)) break; // one extra try for style, more only for real faults
+      if (!bad.length && (!soft.length || (i && !best.warnings.length))) break; // one extra try for style, more only for real faults
       if (bad.length) console.log(`  must fix: ${bad.join("; ")}`);
-      if (i === 2) break;
+      if (i === 3) break;
       for (const x of s.scenes) if (x.type === "growth") for (const k of ["points", "value", "unit", "note", "items"]) delete x[k];
     }
+    if (best) { s = best.s; bad = []; } // the version with the fewest problems
     if (bad.length) throw new Error(`Script still had problems: ${bad.join("; ")}`);
     const { post } = s, tags = [...new Set([...post.hashtags, "Shorts"])].map((t) => `#${t}`).join(" ");
     const note = "Yeh video AI ki madad se bana hai. Sirf education ke liye, investment ya tax advice nahi.";
     const out = {
       topic, file: s.file_name, sources, facts,
-      post: { youtube_title: post.youtube_title, youtube_description: `${post.description}\n\n${note}\n\n${tags}`, instagram_caption: `${post.instagram_caption}\n\n${note}\n\n${tags.replace(" #Shorts", " #Reels")}` },
+      post: { warnings: best?.warnings ?? [], youtube_title: post.youtube_title, youtube_description: `${post.description}\n\n${note}\n\n${tags}`, instagram_caption: `${post.instagram_caption}\n\n${note}\n\n${tags.replace(" #Shorts", " #Reels")}` },
       scenes: [{ type: "hook", ...s.hook }, ...s.scenes, { type: "outro", ...s.outro }],
     };
     writeFileSync(outFile, JSON.stringify(out, null, 2));

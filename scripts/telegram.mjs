@@ -84,6 +84,7 @@ async function send(video, postFile, run) {
   await say(`Script:\n\n${p.script.join("\n")}`.slice(0, 4000));
   await say(`YouTube description:\n\n${p.youtube_description}`.slice(0, 4000));
   await say(`Instagram caption:\n\n${p.instagram_caption}`.slice(0, 4000));
+  if (p.warnings?.length) await say(`⚠️ Please check these before you post:\n\n${p.warnings.map((w) => `- ${w}`).join("\n")}`.slice(0, 4000));
   f.set("chat_id", OWNER); f.set("caption", `${p.youtube_title}\n\nCheck the facts. OK posts it publicly on YouTube and Instagram.`.slice(0, 1000));
   f.set("supports_streaming", "true"); f.set("width", "1080"); f.set("height", "1920");
   f.set("reply_markup", JSON.stringify({ inline_keyboard: [[{ text: "✅ OK, post it", callback_data: `ok:${run}` }, { text: "❌ Skip", callback_data: "skip" }]] }));
