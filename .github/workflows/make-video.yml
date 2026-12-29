@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 75
     env:
       LLAMA_BUILD: b13792
-      # A "mixture of experts" model: only a small part of it works per word, so it is quick on a CPU.
+      # The backup writer, fetched only if Gemini fails. A "mixture of experts" model: only a small part of it works per word, so it is quick on a CPU.
       LLM_FILE: gemma-4-26B-A4B-it-UD-IQ3_S.gguf
       LLM_REPO: https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF/resolve/main
       LLM_SHA256: 878be93f9c238ea853b3fd1eb602637ce3cf1cddea56dc345d9a7bf2d6093e29
@@ -49,7 +49,6 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
         if: steps.pick.outputs.topic
 
-      # The LLM is larger than GitHub's 10 GB cache, so it is fetched each time (about a minute).
       - name: Reuse the voice and tools
         if: steps.pick.outputs.topic
         id: models
@@ -65,7 +64,6 @@ jobs:
           set -euo pipefail
           mkdir -p models tools/voice tools/llama
           ln -s ../tools/voice models/voice
-          llm() { curl -fsSL --retry 3 -o "models/$LLM_FILE" "$LLM_REPO/$LLM_FILE"; echo "$LLM_SHA256  models/$LLM_FILE" | sha256sum -c -; }
           tools() {
             [ "$CACHED" = true ] && return 0
             curl -fsSL --retry 3 -o tools/voice/kokoro.onnx "$VOICE_URL/kokoro-v1.0.onnx"
@@ -75,7 +73,7 @@ jobs:
           node_side() { npm ci --no-audit --no-fund && npx remotion browser ensure; }
           python_side() { uv venv -q --python 3.12 .venv && uv pip install -q --python .venv/bin/python -r requirements.txt; }
           pids=()
-          for job in llm tools node_side python_side; do (set -e; $job) & pids+=($!); done
+          for job in tools node_side python_side; do (set -e; $job) & pids+=($!); done
           for p in "${pids[@]}"; do wait "$p"; done
           echo "$GITHUB_WORKSPACE/tools/llama" >> "$GITHUB_PATH"
           df -h / | tail -1
@@ -87,6 +85,7 @@ jobs:
         env:
           TOPIC: ${{ steps.pick.outputs.topic }}
           OCI_UPLOAD_URL: ${{ secrets.OCI_UPLOAD_URL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           test -n "$OCI_UPLOAD_URL" || { echo "::error::The OCI_UPLOAD_URL secret is missing"; exit 1; }
           npm run -s make -- "$TOPIC"

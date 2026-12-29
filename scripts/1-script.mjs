@@ -37,6 +37,17 @@ const scriptSchema = obj({
   post: obj({ youtube_title: str(80, 15), description: str(420, 80), instagram_caption: str(420, 80), hashtags: list({ type: "string", pattern: "^[A-Za-z]{3,24}$" }, 6, 8) }),
 });
 
+/** Where a value breaks the schema. The local model cannot break it; Gemini only sees part of it. */
+function faults(v, s, at = "script") {
+  if (s.anyOf) { const b = s.anyOf.find((x) => x.properties.type.const === v?.type); return b ? faults(v, b, `${at} (${v.type})`) : [`${at}: unknown type ${v?.type}`]; }
+  if (s.type === "object") return Object.entries(s.properties).flatMap(([k, p]) => (v?.[k] === undefined ? [`${at}.${k} is missing`] : faults(v[k], p, `${at}.${k}`)));
+  if (s.type === "array") return [...(v.length < s.minItems || v.length > s.maxItems ? [`${at} needs ${s.minItems} to ${s.maxItems} items`] : []), ...v.flatMap((x, i) => faults(x, s.items, `${at}[${i + 1}]`))];
+  if (s.enum && !s.enum.includes(v)) return [`${at}: "${v}" is not in the list`];
+  if (s.maxLength && v.length > s.maxLength) return [`${at} is ${v.length} characters, at most ${s.maxLength}: "${v}"`];
+  if (s.pattern && !new RegExp(s.pattern, "u").test(v)) { const [, a, b] = s.pattern.match(/\{(\d+),(\d+)\}/) ?? []; return [`${at} breaks the rules (wrong letters, or not ${a} to ${b} characters; it has ${v.length}): "${v}"`]; }
+  return [];
+}
+
 const squash = (s) => s.toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const wiki = async (params) => {
   const u = `https://en.wikipedia.org/w/api.php?${new URLSearchParams({ format: "json", formatversion: "2", ...params })}`;
@@ -122,6 +133,7 @@ function problems(s, facts) {
   if (types.filter((t) => t === "growth").length > 1) bad.push("Use growth at most once");
   if (/guarantee|sure shot|pakka return|double/i.test(s.post.youtube_title)) bad.push("The title must not promise returns");
   for (const d of `${s.post.youtube_title} ${s.post.description} ${s.post.instagram_caption}`.replace(/(\d),(?=\d)/g, "$1").match(/\d+(\.\d+)?/g) ?? []) if (!has(d) && +d > 10 && !s.scenes.some((x) => x.type === "growth" && [x.amount, x.years, x.rate, x.value].includes(+d))) bad.push(`The number ${d} in the post is not in the facts`);
+  bad.push(...faults(s, scriptSchema));
   const n = count(s);
   if (n > 138) soft.push(`Too long: ${n} spoken words. Shorten the lines to about 105 in total`);
   if (n < 72) soft.push(`Too short: ${n} spoken words. Write about 105 in total`);
@@ -184,6 +196,7 @@ export async function writeScript(line, outFile) {
     for (let i = 0; i < 3; i++) {
       s = await ask(SYSTEM, i ? `${user}\n\nYour last version:\n${JSON.stringify(s)}\n\nFix these problems and keep what was good:\n${[...bad, ...soft].join("\n")}` : user, scriptSchema, { temperature: 0.6, max: 2200 });
       for (const x of s.scenes) if (x.type === "growth") grow(x);
+      for (const x of [s.hook, ...s.scenes]) for (const y of [x, ...(x.items ?? [])]) for (const k of ["picture", "detail", "from_picture", "to_picture"]) if (y[k] && !PICTURES.includes(y[k])) y[k] = PICTURES.find((n) => n.includes(y[k]) || y[k].includes(n)) ?? "light-bulb";
       tidy(s, facts);
       [bad, soft] = problems(s, facts);
       if (soft.length) console.log(`  could be better: ${soft.join("; ")}`);
