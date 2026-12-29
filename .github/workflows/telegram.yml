@@ -1,0 +1,52 @@
+name: Read Telegram
+
+on:
+  schedule:
+    - cron: "*/10 * * * *" # GitHub may start it late
+  workflow_dispatch:
+    inputs:
+      link_code:
+        description: First-time setup only
+        required: false
+      public_key:
+        description: First-time setup only
+        required: false
+
+permissions:
+  contents: write # /add puts topics on the list
+  actions: write # to start "Make a video"
+
+concurrency:
+  group: telegram
+
+jobs:
+  read:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      # Setup: the chat id leaves here only encrypted, because this repository is public.
+      - name: Link the owner's chat
+        if: inputs.link_code
+        env:
+          CODE: ${{ inputs.link_code }}
+          KEY: ${{ inputs.public_key }}
+        run: |
+          node scripts/telegram.mjs link "$CODE" "$RUNNER_TEMP/id"
+          printf '%s' "$KEY" | base64 -d > "$RUNNER_TEMP/key.pem"
+          openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/key.pem" -pkeyopt rsa_padding_mode:oaep -in "$RUNNER_TEMP/id" | base64 -w0 | sed 's/^/LINKED:/'
+      - name: Read messages
+        if: ${{ !inputs.link_code }}
+        id: poll
+        run: node scripts/telegram.mjs poll
+      - name: Save new topics
+        if: steps.poll.outputs.added == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "Topic list: added from Telegram" topics.txt
+          git pull -q --rebase origin "$GITHUB_REF_NAME" && git push -q origin "HEAD:$GITHUB_REF_NAME"
