@@ -30,12 +30,13 @@ function simple(s) {
 }
 
 const spent = new Set(); // models that hit a limit in this run
+const slow = new Set(); // models that gave no answer in time: asked last from then on
 async function gemini(system, user, schema, { temperature = 0.3 } = {}) {
   const errors = [], shape = `\n\nAnswer with one JSON object that fits this JSON Schema:\n${JSON.stringify(simple(schema))}`;
   for (const pause of [0, 15, 30, 60]) { // free models are often busy for a moment: try each, then wait
     if (pause && MODELS.every((m) => spent.has(m))) break;
     if (pause) await new Promise((r) => setTimeout(r, pause * 1000));
-    for (const model of MODELS) {
+    for (const model of [...MODELS].sort((a, b) => slow.has(a) - slow.has(b))) {
       if (spent.has(model)) continue;
       const t = Date.now();
       const res = await fetch(`${GEMINI}/${model}:generateContent`, {
@@ -54,6 +55,7 @@ async function gemini(system, user, schema, { temperature = 0.3 } = {}) {
       const why = (await res.text()).replace(/\s+/g, " ");
       console.log(`  ${model}: ${res.status || "no answer"} after ${took}s ${res.status === 503 ? "(busy)" : why.slice(0, 700)}`);
       errors.push(`${model}: ${res.status}`);
+      if (!res.status) slow.add(model);
       if (res.status >= 400 && res.status < 500) spent.add(model);
     }
   }

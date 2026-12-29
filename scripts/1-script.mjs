@@ -103,6 +103,8 @@ const madeUp = (say, numbers) => [...plain(say).matchAll(AMOUNT)].filter((m) => 
 
 /** Small slips that need no slow rewrite: missing full stops, "follow" lines before the end, number scenes without a real number. */
 function tidy(s, facts) {
+  const slug = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").split("-").slice(0, 4).join("-");
+  s.file_name = [s.file_name, s.post.youtube_title].map(slug).find((x) => x.includes("-")) ?? "finance-video";
   const known = numbersIn(facts);
   s.scenes = s.scenes.map((x) => x.type === "number" && !known.includes(x.value) ? { type: "picture", title: x.title, say: x.say, picture: x.picture, detail: x.picture === "light-bulb" ? "bullseye" : "light-bulb" } : x);
   const kept = s.scenes.filter((x) => !(x.items ?? [x]).some((l) => /फ[ॉ़ो]*लो कर/.test(l.say ?? "")));
@@ -160,7 +162,7 @@ SCENES: at least 4 different types, never the same type twice in a row.
 - compare: two things side by side, each item with its own say (4 to 9 words).
 - myth: item 1 is a common wrong belief said as people say it, item 2 directly corrects that same belief and says why.
 - chart: a price or value line. trend is its shape.
-- flow: money or goods moving from one thing to another.
+- flow: money or goods moving from one thing to another. from = who gives it, to = who receives it; coins are drawn travelling from "from" to "to", so the direction must be true (in an IPO, money goes from the public to the company).
 - growth: a money sum over time. Give kind, amount in rupees, years, rate; the sum and its voice line are made for you. sip = every month, lumpsum = once (rate up to 12); inflation = a price rising (rate 4 to 7). Use it once when the topic is about growing or losing value over time, not otherwise.
 
 EXAMPLE of the voice, for another topic (rent or buy a home). Match this energy, never copy it:
