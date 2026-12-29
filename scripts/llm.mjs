@@ -8,8 +8,10 @@ export async function withLLM(fn) {
   if (!base) {
     const model = readdirSync("models").find((f) => f.endsWith(".gguf"));
     if (!model) throw new Error("No .gguf model in models/");
-    const port = 8791;
-    server = spawn("llama-server", ["-m", `models/${model}`, "--host", "127.0.0.1", "--port", String(port), "-c", "12288", "-np", "1", "-t", String(availableParallelism())], { stdio: "ignore" });
+    const port = 8791, n = availableParallelism();
+    // Writing is quickest on the real cores, reading the prompt on all of them (measured on GitHub).
+    const threads = process.platform === "linux" ? ["-t", String(Math.max(1, n / 2)), "-tb", String(n)] : [];
+    server = spawn("llama-server", ["-m", `models/${model}`, "--host", "127.0.0.1", "--port", String(port), "-c", "12288", "-np", "1", ...threads], { stdio: "ignore" });
     let dead = false;
     server.on("error", () => { dead = true; }); server.on("exit", () => { dead = true; });
     base = `http://127.0.0.1:${port}/v1`;

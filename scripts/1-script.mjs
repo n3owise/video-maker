@@ -81,12 +81,30 @@ export function grow(s) {
 
 const lines = (s) => [s.hook, ...s.scenes, s.outro].flatMap((x) => x.items ?? [x]).filter((x) => x.say);
 const count = (s) => lines(s).reduce((n, l) => n + speakable(l.say).split(" ").length, 0);
+const plain = (t) => t.normalize("NFD").replace(/\u093C/g, "").replace(/\u0901/g, "\u0902");
+const NUMBER_WORDS = [...new Set(Array.from({ length: 100 }, (_, n) => words(n)))].map(plain);
+const AMOUNT = new RegExp(`(?<!\\p{L}|\\p{M})(${NUMBER_WORDS.sort((a, b) => b.length - a.length).join("|")})\\s+(?:से\\s+\\S+\\s+)?(?:लाख|करोड|हजार|परसेंट|प्रतिशत)`, "gu");
+/** Amounts said in words ("पाँच लाख") that the facts do not have. */
+const madeUp = (say, numbers) => [...plain(say).matchAll(AMOUNT)].filter((m) => !numbers.some((n) => ` ${plain(words(n))} `.includes(` ${m[1]} `))).map((m) => m[0]);
+
+/** Small slips that need no slow rewrite: missing full stops, "follow" lines before the end, number scenes without a real number. */
+function tidy(s, facts) {
+  const known = numbersIn(facts);
+  s.scenes = s.scenes.map((x) => x.type === "number" && !known.includes(x.value) ? { type: "picture", title: x.title, say: x.say, picture: x.picture, detail: x.picture === "light-bulb" ? "bullseye" : "light-bulb" } : x);
+  const kept = s.scenes.filter((x) => !(x.items ?? [x]).some((l) => /फ[ॉ़ो]*लो कर/.test(l.say ?? "")));
+  if (kept.length >= 4) s.scenes = kept;
+  for (const l of lines(s)) l.say = /[।?!.,]$/.test(l.say.trim()) ? l.say.trim() : `${l.say.trim()}।`;
+}
+/** Returns [must be fixed, better if fixed]. */
+const numbersIn = (facts) => (facts.join(" ").replace(/(\d),(?=\d)/g, "$1").match(/\d+(\.\d+)?/g) ?? []).map(Number);
 function problems(s, facts) {
-  const bad = [], known = facts.join(" ").replace(/(\d),(?=\d)/g, "$1");
+  const bad = [], soft = [], numbers = numbersIn(facts), known = facts.join(" ").replace(/(\d),(?=\d)/g, "$1");
   const has = (n) => new RegExp(`(^|[^\\d.])${String(n).replace(".", "\\.")}([^\\d]|$)`).test(known);
   for (const l of lines(s)) {
     if (/[a-z]/.test(l.say)) bad.push(`"say" must be in Devanagari (only short forms like SIP in capitals): "${l.say}"`);
-    if (!/[।?!.]$/.test(l.say.trim()) && !l.say.includes("महंगाई पर")) bad.push(`Finish this sentence: "${l.say}"`);
+    if (l.say.length >= 110) bad.push(`Too long, it was cut off: "${l.say}"`);
+    if (l.label && /^(step|myth|truth|sach|good|bad|item)\b ?\d*$/i.test(l.label)) soft.push(`Label "${l.label}" says nothing; name the thing itself`);
+    if (!s.scenes.some((x) => x.type === "growth" && x.items?.includes(l))) for (const m of madeUp(l.say, numbers)) bad.push(`"${m}" is not in the facts: "${l.say}"`);
     for (const d of l.say.match(/\d+(\.\d+)?/g) ?? []) if (!has(d)) bad.push(`The number ${d} is not in the facts`);
   }
   for (const x of [s.hook, ...s.scenes, s.outro]) for (const t of [x.title, x.headline, x.from, x.to, ...(x.items ?? []).map((i) => i.label)]) if (t && /[\u0900-\u097F]/.test(t)) bad.push(`On-screen text must use English letters: "${t}"`);
@@ -95,21 +113,24 @@ function problems(s, facts) {
     if (x.type === "growth" && x.kind === "inflation" && x.rate > 7) bad.push("Use an inflation rate from 4 to 7");
   }
   const types = s.scenes.map((x) => x.type);
-  if (new Set(types).size < 4) bad.push("Use at least four different scene types");
-  if (types.some((t, i) => t === types[i - 1])) bad.push("Do not use the same scene type twice in a row");
+  if (new Set(types).size < 4) soft.push("Use at least four different scene types");
+  if (types.some((t, i) => t === types[i - 1])) soft.push("Do not use the same scene type twice in a row");
   if (types.filter((t) => t === "growth").length > 1) bad.push("Use growth at most once");
-  if (/guarantee|sure shot|pakka return/i.test(s.post.youtube_title)) bad.push("The title must not promise returns");
+  if (/guarantee|sure shot|pakka return|double/i.test(s.post.youtube_title)) bad.push("The title must not promise returns");
   for (const d of `${s.post.youtube_title} ${s.post.description} ${s.post.instagram_caption}`.replace(/(\d),(?=\d)/g, "$1").match(/\d+(\.\d+)?/g) ?? []) if (!has(d) && +d > 10 && !s.scenes.some((x) => x.type === "growth" && [x.amount, x.years, x.rate, x.value].includes(+d))) bad.push(`The number ${d} in the post is not in the facts`);
   const n = count(s);
-  if (n > 128) bad.push(`Too long: ${n} spoken words. Shorten the lines to about 105 in total`);
-  if (n < 72) bad.push(`Too short: ${n} spoken words. Write about 105 in total`);
-  return bad;
+  if (n > 138) soft.push(`Too long: ${n} spoken words. Shorten the lines to about 105 in total`);
+  if (n < 72) soft.push(`Too short: ${n} spoken words. Write about 105 in total`);
+  const said = lines(s).map((l) => squash(l.say));
+  if (new Set(said).size < said.length) bad.push("Two lines say the same thing. Every line must be different");
+  if (n > 150 || n < 55) bad.push(`The script has ${n} spoken words; it must have about 105`);
+  return [bad, soft];
 }
 
 const SYSTEM = `You write viral but honest 35-second Hinglish finance Shorts for young Indians. Fast motion graphics show what the voice says; there are no subtitles.
 
 VOICE ("say"): natural Hinglish as young Indians speak, like a smart friend: everyday Hindi mixed with common English words (पैसा, सेविंग, इन्वेस्ट, मार्केट, रिटर्न, टैक्स, सैलरी, रिस्क). Never bookish Hindi such as निवेश, मुद्रास्फीति, बचत, अर्थव्यवस्था. Write it all in Devanagari, English words too. Only short forms stay in capitals: SIP, GST, ITR, FD, RBI, SEBI. Write numbers in Hindi words. Speak to the viewer as तुम. Short punchy complete sentences, 6 to 13 words. Each line must add something new and lead to the next: question, then answer; but, so, because. No repeating, no greetings.
-SCREEN TEXT (title, headline, label, from, to): Hinglish in English letters, 1 to 4 words, no full stop. Example: "Paisa Kahan Jata Hai?"
+SCREEN TEXT (title, headline, label, from, to): Hinglish in English letters, 1 to 4 words, no full stop. Titles are Hinglish, not English: "Paisa Kahan Jata Hai?", "Asli Khel Time Ka", not "How It Works". A label names the thing itself ("Salary Slip", "Bade Paise Chahiye"), never "Step 1", "Myth", "Truth", "Good" or "Bad"
 
 FACTS: use only the facts given, plus everyday examples (chai, rent, phone, salary) without new numbers. Never promise returns, never name a company, fund or app to buy, never tell the viewer to buy something. Explain; do not advise.
 
@@ -125,6 +146,13 @@ SCENES: at least 4 different types, never the same type twice in a row.
 - chart: a price or value line. trend is its shape.
 - flow: money or goods moving from one thing to another.
 - growth: a money sum over time. Give kind, amount in rupees, years, rate; the sum and its voice line are made for you. sip = every month, lumpsum = once (rate up to 12); inflation = a price rising (rate 4 to 7). Use it once when the topic is about growing or losing value over time, not otherwise.
+
+EXAMPLE of the voice, for another topic (rent or buy a home). Match this energy, never copy it:
+hook: "हर महीने रेंट देकर पैसा बर्बाद हो रहा है? रुको, पूरी बात सुनो!"
+myth: "सब कहते हैं, रेंट मतलब पैसा पानी में।" / "पर लोन का इंटरेस्ट भी तो वापस नहीं आता!"
+flow: "ईएमआई का बड़ा हिस्सा शुरू में सीधा इंटरेस्ट में जाता है।"
+compare: "रेंट पर हो, तो जॉब बदली और घर बदल लिया।" / "घर ख़रीदा, तो सालों तक ईएमआई पक्की।"
+outro: "घर दिल से नहीं, हिसाब से लो। ऐसे और वीडियो के लिए फॉलो करो!"
 
 PICTURES: pick what is literally being talked about. Do not repeat a picture in the next scene. Choose from: ${PICTURES.join(", ")}
 
@@ -148,13 +176,16 @@ export async function writeScript(line, outFile) {
       facts = ok.map((f) => f.fact);
     }
     const user = `Topic: ${topic}\nFacts:\n${facts.map((f) => `- ${f}`).join("\n")}`;
-    let s, bad = [];
-    for (let i = 0; i < 4; i++) {
-      s = await ask(SYSTEM, bad.length ? `${user}\n\nYour last version:\n${JSON.stringify(s)}\n\nFix these problems and keep what was good:\n${bad.join("\n")}` : user, scriptSchema, { temperature: 0.6, max: 2200 });
+    let s, bad = [], soft = [];
+    for (let i = 0; i < 3; i++) {
+      s = await ask(SYSTEM, i ? `${user}\n\nYour last version:\n${JSON.stringify(s)}\n\nFix these problems and keep what was good:\n${[...bad, ...soft].join("\n")}` : user, scriptSchema, { temperature: 0.6, max: 2200 });
       for (const x of s.scenes) if (x.type === "growth") grow(x);
-      bad = problems(s, facts);
-      if (!bad.length) break;
-      console.log(`  rewriting: ${bad.join("; ")}`);
+      tidy(s, facts);
+      [bad, soft] = problems(s, facts);
+      if (soft.length) console.log(`  could be better: ${soft.join("; ")}`);
+      if (!bad.length && (!soft.length || i)) break; // one extra try for style, more only for real faults
+      if (bad.length) console.log(`  must fix: ${bad.join("; ")}`);
+      if (i === 2) break;
       for (const x of s.scenes) if (x.type === "growth") for (const k of ["points", "value", "unit", "note", "items"]) delete x[k];
     }
     if (bad.length) throw new Error(`Script still had problems: ${bad.join("; ")}`);
