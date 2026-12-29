@@ -16,7 +16,7 @@ export async function withLLM(fn) {
   return withLocal(fn);
 }
 
-/** Gemini takes only part of JSON Schema: say the rest in words, and let the caller check it. */
+/** Our schemas are too big for Gemini to enforce, so it reads this short form and the caller checks the result. */
 function simple(s) {
   if (Array.isArray(s)) return s.map(simple);
   if (!s || typeof s !== "object") return s;
@@ -31,25 +31,31 @@ function simple(s) {
 
 const spent = new Set(); // models that hit a limit in this run
 async function gemini(system, user, schema, { temperature = 0.3 } = {}) {
-  const errors = [];
-  for (const model of MODELS) for (let i = 0; i < 2 && !spent.has(model); i++) {
-    const t = Date.now();
-    const res = await fetch(`${GEMINI}/${model}:generateContent`, {
-      method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY }, signal: AbortSignal.timeout(120000),
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: user }] }],
-        generationConfig: { temperature, maxOutputTokens: 16000, responseMimeType: "application/json", responseJsonSchema: simple(schema), thinkingConfig: { thinkingLevel: "medium" } },
-      }),
-    }).catch((e) => ({ ok: false, status: 0, text: async () => e.message }));
-    if (res.ok) {
-      const d = await res.json(), u = d.usageMetadata ?? {}, text = (d.candidates?.[0]?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? "").join("");
-      console.log(`  ${model}: ${u.promptTokenCount} tokens in, ${u.candidatesTokenCount} out, ${u.thoughtsTokenCount ?? 0} thinking, ${((Date.now() - t) / 1000).toFixed(0)}s`);
-      try { return JSON.parse(text); } catch { errors.push(`${model}: unreadable answer (${d.candidates?.[0]?.finishReason})`); continue; }
+  const errors = [], shape = `\n\nAnswer with one JSON object that fits this JSON Schema:\n${JSON.stringify(simple(schema))}`;
+  for (const pause of [0, 15, 30, 60]) { // free models are often busy for a moment: try each, then wait
+    if (pause && MODELS.every((m) => spent.has(m))) break;
+    if (pause) await new Promise((r) => setTimeout(r, pause * 1000));
+    for (const model of MODELS) {
+      if (spent.has(model)) continue;
+      const t = Date.now();
+      const res = await fetch(`${GEMINI}/${model}:generateContent`, {
+        method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY }, signal: AbortSignal.timeout(100000),
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: system + shape }] }, contents: [{ role: "user", parts: [{ text: user }] }],
+          generationConfig: { temperature, maxOutputTokens: 16000, responseMimeType: "application/json", thinkingConfig: { thinkingLevel: "medium" } },
+        }),
+      }).catch((e) => ({ ok: false, status: 0, text: async () => e.message }));
+      const took = ((Date.now() - t) / 1000).toFixed(0);
+      if (res.ok) {
+        const d = await res.json(), u = d.usageMetadata ?? {}, text = (d.candidates?.[0]?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? "").join("");
+        console.log(`  ${model}: ${u.promptTokenCount} tokens in, ${u.candidatesTokenCount} out, ${u.thoughtsTokenCount ?? 0} thinking, ${took}s`);
+        try { return JSON.parse(text); } catch { errors.push(`${model}: unreadable answer (${d.candidates?.[0]?.finishReason})`); continue; }
+      }
+      const why = (await res.text()).replace(/\s+/g, " ");
+      console.log(`  ${model}: ${res.status || "no answer"} after ${took}s ${res.status === 503 ? "(busy)" : why.slice(0, 700)}`);
+      errors.push(`${model}: ${res.status}`);
+      if (res.status >= 400 && res.status < 500) spent.add(model);
     }
-    const why = (await res.text()).replace(/\s+/g, " ").slice(0, 700);
-    console.log(`  ${model}: error ${res.status} ${why}`);
-    errors.push(`${model}: ${res.status}`);
-    if (res.status === 0 || res.status >= 500) await new Promise((r) => setTimeout(r, 8000)); else spent.add(model);
   }
   throw new Error(errors.join(", ") || "all models are at their limit");
 }

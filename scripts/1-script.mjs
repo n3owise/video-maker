@@ -195,6 +195,8 @@ export async function writeScript(line, outFile) {
     let s, bad = [], soft = [];
     for (let i = 0; i < 3; i++) {
       s = await ask(SYSTEM, i ? `${user}\n\nYour last version:\n${JSON.stringify(s)}\n\nFix these problems and keep what was good:\n${[...bad, ...soft].join("\n")}` : user, scriptSchema, { temperature: 0.6, max: 2200 });
+      const broken = faults(s, scriptSchema).filter((f) => /missing|unknown type|needs/.test(f));
+      if (broken.length) { bad = broken; soft = []; console.log(`  must fix: ${bad.join("; ")}`); continue; }
       for (const x of s.scenes) if (x.type === "growth") grow(x);
       for (const x of [s.hook, ...s.scenes]) for (const y of [x, ...(x.items ?? [])]) for (const k of ["picture", "detail", "from_picture", "to_picture"]) if (y[k] && !PICTURES.includes(y[k])) y[k] = PICTURES.find((n) => n.includes(y[k]) || y[k].includes(n)) ?? "light-bulb";
       tidy(s, facts);

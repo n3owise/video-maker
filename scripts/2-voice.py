@@ -1,5 +1,5 @@
 """script.json -> one Hinglish wav per spoken line, with start times (props.json for Remotion)."""
-import base64, io, json, os, subprocess, sys, urllib.error, urllib.request
+import base64, io, json, os, subprocess, sys, time, urllib.error, urllib.request
 import numpy as np
 import soundfile as sf
 
@@ -74,7 +74,8 @@ def split(audio, rate):
 def with_gemini():
     body = {"contents": [{"role": "user", "parts": [{"text": " <long pause> ".join(spoken), "speech_metadata": {"style": STYLE}}]}],
             "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {"voiceConfig": {"voice": GEMINI_VOICE}}}}
-    for model in GEMINI_TTS:  # one request per video, to stay inside the free limit
+    for model, wait in [(GEMINI_TTS[0], 0), (GEMINI_TTS[1], 0), (GEMINI_TTS[0], 20), (GEMINI_TTS[1], 0)]:  # one good answer covers the whole video
+        time.sleep(wait)
         try:
             req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent", json.dumps(body).encode(), {"content-type": "application/json", "x-goog-api-key": os.environ["GEMINI_API_KEY"]})
             got = json.load(urllib.request.urlopen(req, timeout=180))
