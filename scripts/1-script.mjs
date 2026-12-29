@@ -11,7 +11,10 @@ const obj = (properties) => ({ type: "object", additionalProperties: false, requ
 const list = (items, min, max) => ({ type: "array", items, minItems: min, maxItems: max });
 const int = (minimum, maximum) => ({ type: "integer", minimum, maximum });
 const picture = { type: "string", enum: PICTURES };
-const say = str(110, 12), short = str(62, 6), title = str(24, 3), label = str(16, 2);
+// Patterns bind the LLM while it writes: speech has no small English letters and ends properly, screen text is English letters only.
+const spokenLine = (min, max) => ({ type: "string", pattern: `^[^a-z"\\\\\\n]{${min},${max}}[।?!]$` });
+const screen = (min, max) => ({ type: "string", pattern: `^[A-Z0-9₹][A-Za-z0-9 ?!&%₹,.-]{${min - 1},${max - 1}}$` });
+const say = spokenLine(11, 108), short = spokenLine(6, 62), title = screen(3, 24), label = screen(2, 16);
 const part = obj({ label, say: short, picture });
 
 const planSchema = obj({ question: str(120), article: str(60), other_article: str(60), keywords: list(str(24), 4, 8) });
@@ -28,9 +31,9 @@ const kinds = {
 };
 const scriptSchema = obj({
   file_name: { type: "string", pattern: "^[a-z0-9]+(-[a-z0-9]+){1,4}$" },
-  hook: obj({ headline: str(30, 4), say, picture, detail: picture }),
+  hook: obj({ headline: screen(4, 30), say, picture, detail: picture }),
   scenes: list({ anyOf: Object.entries(kinds).map(([k, v]) => obj({ type: { const: k }, ...v })) }, 6, 7),
-  outro: obj({ headline: str(26, 4), say: str(90, 12) }),
+  outro: obj({ headline: screen(4, 26), say: spokenLine(11, 90) }),
   post: obj({ youtube_title: str(80, 15), description: str(420, 80), instagram_caption: str(420, 80), hashtags: list({ type: "string", pattern: "^[A-Za-z]{3,24}$" }, 6, 8) }),
 });
 
@@ -102,6 +105,7 @@ function problems(s, facts) {
   const has = (n) => new RegExp(`(^|[^\\d.])${String(n).replace(".", "\\.")}([^\\d]|$)`).test(known);
   for (const l of lines(s)) {
     if (/[a-z]/.test(l.say)) bad.push(`"say" must be in Devanagari (only short forms like SIP in capitals): "${l.say}"`);
+    for (const w of l.say.match(/[A-Z]{6,}/g) ?? []) if (!["SENSEX"].includes(w)) bad.push(`Write ${w} in Devanagari`);
     if (l.say.length >= 110) bad.push(`Too long, it was cut off: "${l.say}"`);
     if (l.label && /^(step|myth|truth|sach|good|bad|item)\b ?\d*$/i.test(l.label)) soft.push(`Label "${l.label}" says nothing; name the thing itself`);
     if (!s.scenes.some((x) => x.type === "growth" && x.items?.includes(l))) for (const m of madeUp(l.say, numbers)) bad.push(`"${m}" is not in the facts: "${l.say}"`);
