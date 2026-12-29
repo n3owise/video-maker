@@ -107,7 +107,7 @@ function problems(s, facts) {
     if (/[a-z]/.test(l.say)) bad.push(`"say" must be in Devanagari (only short forms like SIP in capitals): "${l.say}"`);
     for (const w of l.say.match(/[A-Z]{6,}/g) ?? []) if (!["SENSEX"].includes(w)) bad.push(`Write ${w} in Devanagari`);
     if (l.say.length >= 110) bad.push(`Too long, it was cut off: "${l.say}"`);
-    if (l.label && /^(step|myth|truth|sach|good|bad|item)\b ?\d*$/i.test(l.label)) soft.push(`Label "${l.label}" says nothing; name the thing itself`);
+    if (l.label && /^(step|myth|truth|sach|asli sach|common belief|action|good|bad|item)\b ?\d*$/i.test(l.label)) soft.push(`Label "${l.label}" says nothing; name the thing itself`);
     if (!s.scenes.some((x) => x.type === "growth" && x.items?.includes(l))) for (const m of madeUp(l.say, numbers)) bad.push(`"${m}" is not in the facts: "${l.say}"`);
     for (const d of l.say.match(/\d+(\.\d+)?/g) ?? []) if (!has(d)) bad.push(`The number ${d} is not in the facts`);
   }
@@ -133,7 +133,7 @@ function problems(s, facts) {
 
 const SYSTEM = `You write viral but honest 35-second Hinglish finance Shorts for young Indians. Fast motion graphics show what the voice says; there are no subtitles.
 
-VOICE ("say"): natural Hinglish as young Indians speak, like a smart friend: everyday Hindi mixed with common English words (पैसा, सेविंग, इन्वेस्ट, मार्केट, रिटर्न, टैक्स, सैलरी, रिस्क). Never bookish Hindi such as निवेश, मुद्रास्फीति, बचत, अर्थव्यवस्था. Write it all in Devanagari, English words too. Only short forms stay in capitals: SIP, GST, ITR, FD, RBI, SEBI. Write numbers in Hindi words. Speak to the viewer as तुम. Short punchy complete sentences, 6 to 13 words. Each line must add something new and lead to the next: question, then answer; but, so, because. No repeating, no greetings.
+VOICE ("say"): natural Hinglish as young Indians speak, like a smart friend: everyday Hindi mixed with common English words (पैसा, सेविंग, इन्वेस्ट, मार्केट, रिटर्न, टैक्स, सैलरी, रिस्क). Never bookish Hindi such as निवेश, मुद्रास्फीति, बचत, अर्थव्यवस्था. Write it all in Devanagari, English words too. Only short forms stay in capitals: SIP, GST, ITR, FD, RBI, SEBI. Write numbers in Hindi words. Speak to the viewer as तुम. Short punchy complete sentences, 6 to 13 words. Each line must add something new and lead to the next: question, then answer; but, so, because. Never say "this is called..." before explaining the thing. No claims or benefits that are not in the facts. No repeating, no greetings.
 SCREEN TEXT (title, headline, label, from, to): Hinglish in English letters, 1 to 4 words, no full stop. Titles are Hinglish, not English: "Paisa Kahan Jata Hai?", "Asli Khel Time Ka", not "How It Works". A label names the thing itself ("Salary Slip", "Bade Paise Chahiye"), never "Step 1", "Myth", "Truth", "Good" or "Bad"
 
 FACTS: use only the facts given, plus everyday examples (chai, rent, phone, salary) without new numbers. Never promise returns, never name a company, fund or app to buy, never tell the viewer to buy something. Explain; do not advise.
@@ -146,7 +146,7 @@ SCENES: at least 4 different types, never the same type twice in a row.
 - number: one striking number that is in the facts. value and unit.
 - steps: 3 parts in order. Each item: label, say (4 to 8 words), picture.
 - compare: two things side by side, each item with its own say (4 to 9 words).
-- myth: item 1 is a common wrong belief said as people say it, item 2 is the truth.
+- myth: item 1 is a common wrong belief said as people say it, item 2 directly corrects that same belief and says why.
 - chart: a price or value line. trend is its shape.
 - flow: money or goods moving from one thing to another.
 - growth: a money sum over time. Give kind, amount in rupees, years, rate; the sum and its voice line are made for you. sip = every month, lumpsum = once (rate up to 12); inflation = a price rising (rate 4 to 7). Use it once when the topic is about growing or losing value over time, not otherwise.

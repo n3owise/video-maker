@@ -113,8 +113,8 @@ export const Flow: React.FC<P> = ({ s, g, pic, variant }) => {
     <AbsoluteFill><svg viewBox="0 0 1080 1920" width="100%" height="100%"><path d="M300 760Q980 960 780 1330" pathLength={1} fill="none" stroke={g.line} strokeWidth={20} strokeLinecap="round" strokeDasharray={`${draw} 1`} opacity={0.6} /></svg></AbsoluteFill>
     <At x={300} y={760}><Stage g={g} src={pic(s.from_picture)} r={215} delay={2} look={variant} from="left" /></At>
     <At x={300} y={1115}><Words text={s.from!} size={fit(s.from!, 86)} width={460} delay={6} g={g} mark={false} /></At>
-    <At x={780} y={1330}><Stage g={g} src={pic(s.to_picture)} r={215} delay={16} look={variant + 1} from="right" /></At>
-    <At x={770} y={1665}><Words text={s.to!} size={fit(s.to!, 86)} width={460} delay={20} g={g} mark={false} /></At>
+    <At x={780} y={1315}><Stage g={g} src={pic(s.to_picture)} r={195} delay={16} look={variant + 1} from="right" /></At>
+    <At x={770} y={1690}><Words text={s.to!} size={fit(s.to!, 86)} width={460} delay={20} g={g} mark={false} /></At>
     {f > 18 && [0, 1, 2, 3].map((i) => { const t = ((f - 18) / 30 + i / 4) % 1; if (f - 18 < i * 7.5 && t < i / 4 + 0.001) return null; const [x, y] = q(0.16 + 0.68 * t); return <At key={i} x={x} y={y}><Img src={pic("rupee-coin")} style={{ width: 118, height: 118, opacity: Math.min(1, t * 8, (1 - t) * 8), transform: `rotate(${f * 9 + i * 40}deg)` }} /></At>; })}
   </>);
 };
