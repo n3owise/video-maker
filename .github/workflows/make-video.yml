@@ -26,7 +26,10 @@ jobs:
     timeout-minutes: 75
     env:
       LLAMA_BUILD: b13792
-      LLM_URL_FILE: https://huggingface.co/unsloth/gemma-4-12b-it-GGUF/resolve/main/gemma-4-12b-it-Q4_K_M.gguf
+      # A "mixture of experts" model: only a small part of it works per word, so it is quick on a CPU.
+      LLM_FILE: gemma-4-26B-A4B-it-UD-IQ3_S.gguf
+      LLM_REPO: https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF/resolve/main
+      LLM_SHA256: 878be93f9c238ea853b3fd1eb602637ce3cf1cddea56dc345d9a7bf2d6093e29
       VOICE_URL: https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
     steps:
       - uses: actions/checkout@v7
@@ -46,29 +49,36 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
         if: steps.pick.outputs.topic
 
-      - name: Reuse downloaded models
+      # The LLM is larger than GitHub's 10 GB cache, so it is fetched each time (about a minute).
+      - name: Reuse the voice and tools
         if: steps.pick.outputs.topic
         id: models
         uses: actions/cache@v6
         with:
-          path: models
-          key: models-gemma4-12b-kokoro-${{ env.LLAMA_BUILD }}-v1
-      - name: Download models
-        if: steps.pick.outputs.topic && steps.models.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p models/voice models/llama
-          curl -fsSL --retry 3 -o models/gemma-4-12b-it-Q4_K_M.gguf "$LLM_URL_FILE"
-          curl -fsSL --retry 3 -o models/voice/kokoro.onnx "$VOICE_URL/kokoro-v1.0.onnx"
-          curl -fsSL --retry 3 -o models/voice/voices.bin "$VOICE_URL/voices-v1.0.bin"
-          curl -fsSL --retry 3 "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA_BUILD/llama-$LLAMA_BUILD-bin-ubuntu-x64.tar.gz" | tar xz -C models/llama --strip-components=1
-
-      - name: Install
+          path: tools
+          key: tools-kokoro-${{ env.LLAMA_BUILD }}-v2
+      - name: Download and install, side by side
         if: steps.pick.outputs.topic
+        env:
+          CACHED: ${{ steps.models.outputs.cache-hit }}
         run: |
-          npm ci --no-audit --no-fund
-          uv venv -q --python 3.12 .venv && uv pip install -q --python .venv/bin/python -r requirements.txt
-          npx remotion browser ensure
-          echo "$GITHUB_WORKSPACE/models/llama" >> "$GITHUB_PATH"
+          set -euo pipefail
+          mkdir -p models tools/voice tools/llama
+          ln -s ../tools/voice models/voice
+          llm() { curl -fsSL --retry 3 -o "models/$LLM_FILE" "$LLM_REPO/$LLM_FILE"; echo "$LLM_SHA256  models/$LLM_FILE" | sha256sum -c -; }
+          tools() {
+            [ "$CACHED" = true ] && return 0
+            curl -fsSL --retry 3 -o tools/voice/kokoro.onnx "$VOICE_URL/kokoro-v1.0.onnx"
+            curl -fsSL --retry 3 -o tools/voice/voices.bin "$VOICE_URL/voices-v1.0.bin"
+            curl -fsSL --retry 3 "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA_BUILD/llama-$LLAMA_BUILD-bin-ubuntu-x64.tar.gz" | tar xz -C tools/llama --strip-components=1
+          }
+          node_side() { npm ci --no-audit --no-fund && npx remotion browser ensure; }
+          python_side() { uv venv -q --python 3.12 .venv && uv pip install -q --python .venv/bin/python -r requirements.txt; }
+          pids=()
+          for job in llm tools node_side python_side; do (set -e; $job) & pids+=($!); done
+          for p in "${pids[@]}"; do wait "$p"; done
+          echo "$GITHUB_WORKSPACE/tools/llama" >> "$GITHUB_PATH"
+          df -h / | tail -1
 
       # The topic goes through the environment, never straight into the shell.
       - name: Make the video and upload it

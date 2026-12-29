@@ -5,3 +5,4 @@ out
 public/jobs
 .env
 .DS_Store
+tools

@@ -1,27 +1,37 @@
-// Topic -> script.json. Facts come from Wikipedia (or from you), each backed by
-// a quote that is checked against the source; the Hindi is written only from those.
+// Topic -> script.json + post.json: a Hinglish finance explainer.
+// Facts come from the topic line (after |) or from Wikipedia, where each is backed by
+// a quote that is checked. Growth sums are worked out here, never by the LLM.
 import { writeFileSync } from "node:fs";
 import { withLLM } from "./llm.mjs";
 import { PICTURES } from "./pictures.mjs";
+import { speakable, words } from "./hindi.mjs";
 
 const str = (maxLength, minLength = 1) => ({ type: "string", minLength, maxLength });
 const obj = (properties) => ({ type: "object", additionalProperties: false, required: Object.keys(properties), properties });
 const list = (items, min, max) => ({ type: "array", items, minItems: min, maxItems: max });
+const int = (minimum, maximum) => ({ type: "integer", minimum, maximum });
 const picture = { type: "string", enum: PICTURES };
-const motion = { type: "string", enum: ["float", "spin", "pulse", "shake", "rise", "swing"] };
-const say = str(170, 20), label = str(26, 2);
+const say = str(110, 12), short = str(62, 6), title = str(24, 3), label = str(16, 2);
+const part = obj({ label, say: short, picture });
 
-const planSchema = obj({ question: str(120), article: str(60), other_article: str(60), keywords: list(str(24), 4, 8), file_name: { type: "string", pattern: "^[a-z0-9]+(-[a-z0-9]+){1,5}$" } });
-const factSchema = obj({ answers_topic: { type: "boolean" }, facts: list(obj({ quote: str(260, 15), fact: str(200, 10) }), 4, 7) });
+const planSchema = obj({ question: str(120), article: str(60), other_article: str(60), keywords: list(str(24), 4, 8) });
+const factSchema = obj({ answers_topic: { type: "boolean" }, facts: list(obj({ quote: str(220, 15), fact: str(170, 10) }), 4, 6) });
+const kinds = {
+  picture: { title, say, picture, detail: picture },
+  number: { title, say, value: { type: "number" }, unit: { type: "string", enum: ["%", "rupees", "lakh rupees", "crore rupees", "saal", "mahine", "din", "x"] }, picture },
+  steps: { title, items: list(part, 3, 3) },
+  compare: { title, items: list(part, 2, 2) },
+  myth: { items: list(part, 2, 2) },
+  chart: { title, say, trend: { type: "string", enum: ["up", "down", "up_and_down", "crash_then_recover"] }, picture },
+  flow: { title, say, from: label, from_picture: picture, to: label, to_picture: picture },
+  growth: { title, kind: { type: "string", enum: ["sip", "lumpsum", "inflation"] }, amount: int(10, 1000000), years: int(1, 40), rate: int(3, 12) },
+};
 const scriptSchema = obj({
-  hook: obj({ headline: str(30, 4), say, picture, motion }),
-  scenes: list({ anyOf: [
-    obj({ type: { const: "picture" }, label, say, picture, motion, detail: picture }),
-    obj({ type: { const: "number" }, label, say, value: { type: "number" }, unit: str(16, 0), picture }),
-    obj({ type: { const: "steps" }, label, items: list(obj({ label: str(18, 2), say: str(110, 12), picture }), 3, 3) }),
-    obj({ type: { const: "compare" }, label, items: list(obj({ label: str(18, 2), say: str(110, 12), picture }), 2, 2) }),
-  ] }, 4, 4),
-  outro: obj({ headline: str(30, 4), say: str(120, 12) }),
+  file_name: { type: "string", pattern: "^[a-z0-9]+(-[a-z0-9]+){1,4}$" },
+  hook: obj({ headline: str(30, 4), say, picture, detail: picture }),
+  scenes: list({ anyOf: Object.entries(kinds).map(([k, v]) => obj({ type: { const: k }, ...v })) }, 6, 7),
+  outro: obj({ headline: str(26, 4), say: str(90, 12) }),
+  post: obj({ youtube_title: str(80, 15), description: str(420, 80), instagram_caption: str(420, 80), hashtags: list({ type: "string", pattern: "^[A-Za-z]{3,24}$" }, 6, 8) }),
 });
 
 const squash = (s) => s.toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -34,7 +44,6 @@ const wiki = async (params) => {
     await new Promise((ok) => setTimeout(ok, 2000 * 2 ** i));
   }
 };
-
 /** The article intro plus the paragraphs that best match the keywords. */
 async function research(plan) {
   const titles = [];
@@ -42,73 +51,120 @@ async function research(plan) {
     const hit = (await wiki({ action: "query", list: "search", srsearch: q, srlimit: "1" })).query.search[0]?.title;
     if (hit && !titles.includes(hit)) titles.push(hit);
   }
-  const words = [...plan.keywords, ...plan.question.split(/\s+/)].map(squash).filter((w) => w.length > 3);
+  const keys = [...plan.keywords, ...plan.question.split(/\s+/)].map(squash).filter((w) => w.length > 3);
   const parts = [];
   for (const [n, t] of titles.entries()) {
     const text = (await wiki({ action: "query", prop: "extracts", explaintext: "1", redirects: "1", titles: t })).query.pages[0]?.extract ?? "";
     const paras = text.split(/\n+/).filter((p) => p.length > 120 && !p.startsWith("="));
-    const score = (p) => words.filter((w) => squash(p).includes(w)).length / Math.sqrt(p.length / 300 + 1);
-    const best = paras.slice(1).sort((a, b) => score(b) - score(a)).slice(0, n ? 3 : 6);
-    parts.push([paras[0] ?? "", ...best].map((p) => p.slice(0, 900)).join("\n").slice(0, n ? 2200 : 5000));
+    const score = (p) => keys.filter((w) => squash(p).includes(w)).length / Math.sqrt(p.length / 300 + 1);
+    const best = paras.slice(1).sort((a, b) => score(b) - score(a)).slice(0, n ? 2 : 4);
+    parts.push([paras[0] ?? "", ...best].map((p) => p.slice(0, 700)).join("\n").slice(0, n ? 1400 : 3000));
   }
   return { titles, text: parts.join("\n") };
 }
 
+/** Works out the sum, then writes both spoken lines from the rounded result. */
+export function grow(s) {
+  const { kind, amount, years, rate } = s, i = rate / 1200;
+  const at = (y) => (kind === "sip" ? amount * (((1 + i) ** (y * 12) - 1) / i) * (1 + i) : amount * (1 + rate / 100) ** y);
+  const v = at(years), a = words(amount), y = words(years), p = words(rate);
+  const near = (x, n) => Math.round(x / n) * n;
+  const [num, unit, hindi] = v >= 1e7 ? [near(v / 1e7, 0.1), " crore", "करोड़"] : v >= 1e5 ? [near(v / 1e5, v >= 1e6 ? 1 : 0.1), " lakh", "लाख"] : [near(v, v >= 1e4 ? 1000 : v >= 1000 ? 100 : 5), "", ""];
+  const n = +num.toFixed(1), result = `${words(n)}${hindi ? ` ${hindi}` : ""}`;
+  s.points = Array.from({ length: 7 }, (_, k) => ({ put: kind === "sip" ? (amount * 12 * years * k) / 6 : amount, value: at((years * k) / 6) }));
+  Object.assign(s, { value: n, unit, note: kind === "inflation" ? `${rate}% mehngai maan kar` : `${rate}% return maan kar, guaranteed nahi` });
+  s.items = kind === "inflation"
+    ? [{ say: `आज जो चीज़ ${a} रुपये की है, ${p} परसेंट महंगाई पर` }, { say: `${y} साल बाद क़रीब ${result} रुपये की होगी!` }]
+    : [{ say: kind === "sip" ? `मान लो हर महीने ${a} रुपये, ${y} साल तक डाले, ${p} परसेंट रिटर्न पर।` : `मान लो ${a} रुपये एक बार लगाए, ${y} साल के लिए, ${p} परसेंट पर।` }, { say: `तो बन सकते हैं क़रीब ${result} रुपये!` }];
+  return s;
+}
+
+const lines = (s) => [s.hook, ...s.scenes, s.outro].flatMap((x) => x.items ?? [x]).filter((x) => x.say);
+const count = (s) => lines(s).reduce((n, l) => n + speakable(l.say).split(" ").length, 0);
 function problems(s, facts) {
   const bad = [], known = facts.join(" ").replace(/(\d),(?=\d)/g, "$1");
-  const lines = [s.hook, ...s.scenes.flatMap((x) => x.items ?? [x]), s.outro];
-  for (const l of lines) {
-    const text = `${l.label ?? ""} ${l.headline ?? ""} ${l.say}`;
-    if (/[A-Za-z]{2,}/.test(text)) bad.push(`Use Devanagari only, not Latin letters: "${text.trim()}"`);
-    for (const d of text.match(/\d+(\.\d+)?/g) ?? []) if (!known.includes(d)) bad.push(`The number ${d} is not in the facts`);
+  const has = (n) => new RegExp(`(^|[^\\d.])${String(n).replace(".", "\\.")}([^\\d]|$)`).test(known);
+  for (const l of lines(s)) {
+    if (/[a-z]/.test(l.say)) bad.push(`"say" must be in Devanagari (only short forms like SIP in capitals): "${l.say}"`);
+    if (!/[।?!.]$/.test(l.say.trim()) && !l.say.includes("महंगाई पर")) bad.push(`Finish this sentence: "${l.say}"`);
+    for (const d of l.say.match(/\d+(\.\d+)?/g) ?? []) if (!has(d)) bad.push(`The number ${d} is not in the facts`);
   }
-  for (const x of s.scenes.filter((x) => x.type === "number")) if (!new RegExp(`(^|[^\\d.])${String(x.value).replace(".", "\\.")}([^\\d]|$)`).test(known)) bad.push(`The number ${x.value} is not in the facts; use another scene type`);
-  if (new Set(s.scenes.map((x) => x.type)).size < 2) bad.push("Use at least two different scene types");
-  if (!s.scenes.some((x) => x.items)) bad.push("Include one steps or compare scene");
+  for (const x of [s.hook, ...s.scenes, s.outro]) for (const t of [x.title, x.headline, x.from, x.to, ...(x.items ?? []).map((i) => i.label)]) if (t && /[\u0900-\u097F]/.test(t)) bad.push(`On-screen text must use English letters: "${t}"`);
+  for (const x of s.scenes) {
+    if (x.type === "number" && !has(x.value)) bad.push(`The number ${x.value} is not in the facts; use another scene type`);
+    if (x.type === "growth" && x.kind === "inflation" && x.rate > 7) bad.push("Use an inflation rate from 4 to 7");
+  }
+  const types = s.scenes.map((x) => x.type);
+  if (new Set(types).size < 4) bad.push("Use at least four different scene types");
+  if (types.some((t, i) => t === types[i - 1])) bad.push("Do not use the same scene type twice in a row");
+  if (types.filter((t) => t === "growth").length > 1) bad.push("Use growth at most once");
+  if (/guarantee|sure shot|pakka return/i.test(s.post.youtube_title)) bad.push("The title must not promise returns");
+  for (const d of `${s.post.youtube_title} ${s.post.description} ${s.post.instagram_caption}`.replace(/(\d),(?=\d)/g, "$1").match(/\d+(\.\d+)?/g) ?? []) if (!has(d) && +d > 10 && !s.scenes.some((x) => x.type === "growth" && [x.amount, x.years, x.rate, x.value].includes(+d))) bad.push(`The number ${d} in the post is not in the facts`);
+  const n = count(s);
+  if (n > 128) bad.push(`Too long: ${n} spoken words. Shorten the lines to about 105 in total`);
+  if (n < 72) bad.push(`Too short: ${n} spoken words. Write about 105 in total`);
   return bad;
 }
+
+const SYSTEM = `You write viral but honest 35-second Hinglish finance Shorts for young Indians. Fast motion graphics show what the voice says; there are no subtitles.
+
+VOICE ("say"): natural Hinglish as young Indians speak, like a smart friend: everyday Hindi mixed with common English words (पैसा, सेविंग, इन्वेस्ट, मार्केट, रिटर्न, टैक्स, सैलरी, रिस्क). Never bookish Hindi such as निवेश, मुद्रास्फीति, बचत, अर्थव्यवस्था. Write it all in Devanagari, English words too. Only short forms stay in capitals: SIP, GST, ITR, FD, RBI, SEBI. Write numbers in Hindi words. Speak to the viewer as तुम. Short punchy complete sentences, 6 to 13 words. Each line must add something new and lead to the next: question, then answer; but, so, because. No repeating, no greetings.
+SCREEN TEXT (title, headline, label, from, to): Hinglish in English letters, 1 to 4 words, no full stop. Example: "Paisa Kahan Jata Hai?"
+
+FACTS: use only the facts given, plus everyday examples (chai, rent, phone, salary) without new numbers. Never promise returns, never name a company, fund or app to buy, never tell the viewer to buy something. Explain; do not advise.
+
+STORY: hook = a shocking or personal question that makes people stop, not "kya aap jaante hain". Then 6 or 7 scenes: the problem, how it works, an everyday example, the surprising part, what to remember. outro = one-line takeaway plus asking to follow for more.
+About 105 spoken words in the whole video.
+
+SCENES: at least 4 different types, never the same type twice in a row.
+- picture: one idea. picture is shown first, detail pops up halfway.
+- number: one striking number that is in the facts. value and unit.
+- steps: 3 parts in order. Each item: label, say (4 to 8 words), picture.
+- compare: two things side by side, each item with its own say (4 to 9 words).
+- myth: item 1 is a common wrong belief said as people say it, item 2 is the truth.
+- chart: a price or value line. trend is its shape.
+- flow: money or goods moving from one thing to another.
+- growth: a money sum over time. Give kind, amount in rupees, years, rate; the sum and its voice line are made for you. sip = every month, lumpsum = once (rate up to 12); inflation = a price rising (rate 4 to 7). Use it once when the topic is about growing or losing value over time, not otherwise.
+
+PICTURES: pick what is literally being talked about. Do not repeat a picture in the next scene. Choose from: ${PICTURES.join(", ")}
+
+POST: youtube_title: Hinglish in English letters, curious, honest, under 70 characters. description: 2 or 3 sentences in Hinglish (English letters) about what the video explains. instagram_caption: a hook line, 2 short lines, then a question for comments, English letters, a few emoji. hashtags: without #.
+file_name: 2 to 4 English words joined with hyphens.`;
 
 export async function writeScript(line, outFile) {
   const [topic, own] = line.split("|").map((x) => x.trim());
   return withLLM(async (ask) => {
-    const plan = await ask("You plan short educational videos. Work out what the topic asks and which English Wikipedia articles answer it best. question: the topic as a clear English question. article: the most relevant article title. other_article: a second useful one. keywords: English words likely to appear in the paragraphs that answer it. file_name: 2 to 5 English words joined with hyphens.", `Topic: ${topic}`, planSchema);
-    console.log(`  question: ${plan.question}`);
     let facts, sources = [];
     if (own) facts = own.split(";").map((x) => x.trim()).filter(Boolean);
     else {
+      const plan = await ask("You plan short videos about personal finance in India. question: the topic as a clear English question, about India. article: the English Wikipedia article that answers it best. other_article: a second useful one, preferably about India. keywords: English words likely to appear in the answer.", `Topic: ${topic}`, planSchema);
       const src = await research(plan), flat = squash(src.text);
       sources = src.titles;
-      console.log(`  sources: ${sources.join(", ")}`);
-      const r = await ask("Pick the facts that best answer the question for a curious general audience, in a logical order, most surprising details included. Use only the source text. quote: copied word for word from the source. fact: the same information in one plain English sentence, keeping any number exactly as written. answers_topic: false if the source does not answer the question.", `Question: ${plan.question}\n\nSource:\n${src.text}`, factSchema);
+      console.log(`  question: ${plan.question}\n  sources: ${sources.join(", ")}`);
+      const r = await ask("Pick the facts that best answer the question for young Indians. Use only the source text. Skip tax rates, limits, dates and prices that change every year. quote: copied word for word from the source. fact: the same in one plain English sentence. answers_topic: false if the source does not answer the question.", `Question: ${plan.question}\n\nSource:\n${src.text}`, factSchema);
       const ok = r.facts.filter((f) => flat.includes(squash(f.quote)));
       console.log(`  facts: ${ok.length} of ${r.facts.length} confirmed in the source`);
       if (!r.answers_topic || ok.length < 3) throw new Error("Wikipedia did not have enough confirmed facts for this topic. Add your own after a | in topics.txt");
       facts = ok.map((f) => f.fact);
     }
-    const system = `You write voiceovers for 40-second Hindi explainer videos with motion graphics. The voice and the pictures tell the story; there are no subtitles.
-Language: simple, warm, spoken Hindi in Devanagari, the way a good teacher talks to a friend. Common English words are fine, written in Devanagari (ऑक्सीजन, ग्रैविटी). Correct grammar and gender. Never use Latin letters. In "say", write every number in Hindi words.
-Facts: use only the facts given. Add no other claims, numbers or reasons.
-"say" is one or two short sentences, 10 to 22 words. Each line leads into the next; do not repeat yourself.
-"label", "headline" and "unit" are short on-screen text, 1 to 4 words, no full stop.
-hook: a surprising question that makes people stay. outro: one line that sums up the answer.
-scenes: exactly 4, in an order that explains the answer. Types:
-- picture: one idea, one big picture, plus detail: a second, different picture for the later part of the line.
-- number: only when a fact has a striking number. value is that number exactly as in the facts, unit is what it counts, in Hindi.
-- steps: a process or three parts, 3 items, each with its own short say.
-- compare: two things side by side, 2 items, each with its own short say.
-Use at least one steps or compare scene, and at least two types.
-picture: the object that best shows what is being said. Use a different one each time where you can. motion: how that object would naturally move.
-Pictures to choose from: ${PICTURES.join(", ")}`;
-    const user = `Topic: ${topic}\nQuestion: ${plan.question}\nFacts:\n${facts.map((f) => `- ${f}`).join("\n")}`;
+    const user = `Topic: ${topic}\nFacts:\n${facts.map((f) => `- ${f}`).join("\n")}`;
     let s, bad = [];
-    for (let i = 0; i < 3; i++) {
-      s = await ask(system, bad.length ? `${user}\n\nYour last version had these problems, fix them:\n${bad.join("\n")}` : user, scriptSchema, { temperature: 0.4 + i * 0.15 });
+    for (let i = 0; i < 4; i++) {
+      s = await ask(SYSTEM, bad.length ? `${user}\n\nYour last version:\n${JSON.stringify(s)}\n\nFix these problems and keep what was good:\n${bad.join("\n")}` : user, scriptSchema, { temperature: 0.6, max: 2200 });
+      for (const x of s.scenes) if (x.type === "growth") grow(x);
       bad = problems(s, facts);
       if (!bad.length) break;
       console.log(`  rewriting: ${bad.join("; ")}`);
+      for (const x of s.scenes) if (x.type === "growth") for (const k of ["points", "value", "unit", "note", "items"]) delete x[k];
     }
     if (bad.length) throw new Error(`Script still had problems: ${bad.join("; ")}`);
-    const out = { topic, file: plan.file_name, sources, facts, scenes: [{ type: "hook", ...s.hook }, ...s.scenes, { type: "outro", ...s.outro }] };
+    const { post } = s, tags = [...new Set([...post.hashtags, "Shorts"])].map((t) => `#${t}`).join(" ");
+    const note = "Sirf education ke liye, investment ya tax advice nahi.";
+    const out = {
+      topic, file: s.file_name, sources, facts,
+      post: { youtube_title: post.youtube_title, youtube_description: `${post.description}\n\n${note}\n\n${tags}`, instagram_caption: `${post.instagram_caption}\n\n${note}\n\n${tags.replace(" #Shorts", " #Reels")}` },
+      scenes: [{ type: "hook", ...s.hook }, ...s.scenes, { type: "outro", ...s.outro }],
+    };
     writeFileSync(outFile, JSON.stringify(out, null, 2));
     return out;
   });

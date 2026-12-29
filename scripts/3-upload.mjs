@@ -12,7 +12,7 @@ export async function upload(file) {
   const body = readFileSync(file), md5 = createHash("md5").update(body).digest("base64");
   // Oracle checks Content-MD5 and rejects the upload if the bytes differ.
   const res = await fetch(process.env.OCI_UPLOAD_URL.replace(/\/?$/, "/") + encodeURIComponent(basename(file)), {
-    method: "PUT", body, headers: { "content-type": "video/mp4", "content-md5": md5 },
+    method: "PUT", body, headers: { "content-type": file.endsWith(".mp4") ? "video/mp4" : "text/plain; charset=utf-8", "content-md5": md5 },
   });
   // The link is a secret, so errors report the status only.
   if (!res.ok) throw new Error(`Upload failed: HTTP ${res.status}. The link may have expired.`);

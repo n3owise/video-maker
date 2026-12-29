@@ -1,6 +1,7 @@
 // A local LLM behind llama-server, or any OpenAI-compatible LLM_URL.
 import { spawn } from "node:child_process";
 import { readdirSync } from "node:fs";
+import { availableParallelism } from "node:os";
 
 export async function withLLM(fn) {
   let base = process.env.LLM_URL, server;
@@ -8,7 +9,7 @@ export async function withLLM(fn) {
     const model = readdirSync("models").find((f) => f.endsWith(".gguf"));
     if (!model) throw new Error("No .gguf model in models/");
     const port = 8791;
-    server = spawn("llama-server", ["-m", `models/${model}`, "--host", "127.0.0.1", "--port", String(port), "-c", "12288", "-np", "1"], { stdio: "ignore" });
+    server = spawn("llama-server", ["-m", `models/${model}`, "--host", "127.0.0.1", "--port", String(port), "-c", "12288", "-np", "1", "-t", String(availableParallelism())], { stdio: "ignore" });
     let dead = false;
     server.on("error", () => { dead = true; }); server.on("exit", () => { dead = true; });
     base = `http://127.0.0.1:${port}/v1`;
