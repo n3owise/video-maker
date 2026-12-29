@@ -1,0 +1,95 @@
+name: Make a video
+
+on:
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: Topic
+        required: true
+      point1:
+        description: Key point 1 (a true fact; the LLM only rewords it)
+        required: true
+      point2:
+        description: Key point 2
+        required: true
+      point3:
+        description: Key point 3
+        required: true
+      public_copy:
+        description: Also attach the video to this public run for 1 day
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: make-video
+
+jobs:
+  make:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      LLAMA_BUILD: b13792
+      LLM_REPO: unsloth/Qwen3.5-4B-GGUF
+      LLM_FILE: Qwen3.5-4B-Q4_K_M.gguf
+      VOICE_URL: https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx
+      PIPER_VOICE: ${{ github.workspace }}/models/voice/en_US-lessac-medium.onnx
+      HF_HOME: ${{ github.workspace }}/models/hf
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Reuse downloaded models
+        id: models
+        uses: actions/cache@v6
+        with:
+          path: models
+          key: models-qwen3.5-4b-lessac-${{ env.LLAMA_BUILD }}-v1
+
+      - name: Download models
+        if: steps.models.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p models/voice models/llama
+          curl -fsSL --retry 3 -o "models/$LLM_FILE" "https://huggingface.co/$LLM_REPO/resolve/main/$LLM_FILE"
+          curl -fsSL --retry 3 -o "$PIPER_VOICE" "$VOICE_URL"
+          curl -fsSL --retry 3 -o "$PIPER_VOICE.json" "$VOICE_URL.json"
+          curl -fsSL --retry 3 "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA_BUILD/llama-$LLAMA_BUILD-bin-ubuntu-x64.tar.gz" | tar xz -C models/llama --strip-components=1
+
+      - name: Install
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          npm ci --no-audit --no-fund
+          uv venv -q --python 3.12 .venv && uv pip install -q --python .venv/bin/python -r requirements.txt
+          npx remotion browser ensure
+          echo "$GITHUB_WORKSPACE/models/llama" >> "$GITHUB_PATH"
+
+      # Inputs go through the environment, never straight into the shell.
+      - name: Make the video and upload it
+        env:
+          TOPIC: ${{ inputs.topic }}
+          P1: ${{ inputs.point1 }}
+          P2: ${{ inputs.point2 }}
+          P3: ${{ inputs.point3 }}
+          OCI_UPLOAD_URL: ${{ secrets.OCI_UPLOAD_URL }}
+        run: |
+          test -n "$OCI_UPLOAD_URL" || { echo "::error::The OCI_UPLOAD_URL secret is missing"; exit 1; }
+          npm run -s make -- "$TOPIC" "$P1" "$P2" "$P3"
+
+      - name: Check the video
+        run: ffprobe -v error -show_entries stream=codec_name,width,height:format=duration,size -of default=nw=1 out/*/*.mp4
+
+      - name: Attach a public copy
+        if: inputs.public_copy
+        uses: actions/upload-artifact@v7
+        with:
+          name: video
+          path: out/*/*
+          retention-days: 1
