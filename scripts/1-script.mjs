@@ -44,7 +44,7 @@ function faults(v, s, at = "script") {
   if (s.type === "array") return [...(v.length < s.minItems || v.length > s.maxItems ? [`${at} needs ${s.minItems} to ${s.maxItems} items`] : []), ...v.flatMap((x, i) => faults(x, s.items, `${at}[${i + 1}]`))];
   if (s.enum && !s.enum.includes(v)) return [`${at}: "${v}" is not in the list`];
   if (s.maxLength && v.length > s.maxLength) return [`${at} is ${v.length} characters, at most ${s.maxLength}: "${v}"`];
-  if (s.pattern && !new RegExp(s.pattern, "u").test(v)) { const [, a, b] = s.pattern.match(/\{(\d+),(\d+)\}/) ?? []; return [`${at} breaks the rules (wrong letters, or not ${a} to ${b} characters; it has ${v.length}): "${v}"`]; }
+  if (s.pattern && !new RegExp(s.pattern, "u").test(v)) { return [`${at} does not fit ${at.endsWith("file_name") ? "\"two-to-four-words\" joined with hyphens" : `the pattern ${s.pattern} (it has ${v.length} characters)`}: "${v}"`]; }
   return [];
 }
 
@@ -132,7 +132,7 @@ function problems(s, facts) {
   if (types.some((t, i) => t === types[i - 1])) soft.push("Do not use the same scene type twice in a row");
   if (types.filter((t) => t === "growth").length > 1) bad.push("Use growth at most once");
   if (/guarantee|sure shot|pakka return|double/i.test(s.post.youtube_title)) bad.push("The title must not promise returns");
-  for (const d of `${s.post.youtube_title} ${s.post.description} ${s.post.instagram_caption}`.replace(/(\d),(?=\d)/g, "$1").match(/\d+(\.\d+)?/g) ?? []) if (!has(d) && +d > 10 && !s.scenes.some((x) => x.type === "growth" && [x.amount, x.years, x.rate, x.value].includes(+d))) bad.push(`The number ${d} in the post is not in the facts`);
+  for (const d of `${s.post.youtube_title} ${s.post.description} ${s.post.instagram_caption}`.replace(/(\d),(?=\d)/g, "$1").match(/\d+(\.\d+)?/g) ?? []) if (!has(d) && +d > 10 && +d !== 100 && !s.scenes.some((x) => x.type === "growth" && [x.amount, x.years, x.rate, x.value].includes(+d))) bad.push(`The number ${d} in the post is not in the facts`);
   bad.push(...faults(s, scriptSchema));
   const n = count(s);
   if (n > 138) soft.push(`Too long: ${n} spoken words. Shorten the lines to about 105 in total`);
@@ -148,7 +148,7 @@ const SYSTEM = `You write viral but honest 35-second Hinglish finance Shorts for
 VOICE ("say"): natural Hinglish as young Indians speak, like a smart friend: everyday Hindi mixed with common English words (पैसा, सेविंग, इन्वेस्ट, मार्केट, रिटर्न, टैक्स, सैलरी, रिस्क). Never bookish Hindi such as निवेश, मुद्रास्फीति, बचत, अर्थव्यवस्था. Write it all in Devanagari, English words too. Only short forms stay in capitals: SIP, GST, ITR, FD, RBI, SEBI. Write numbers in Hindi words. Speak to the viewer as तुम. Short punchy complete sentences, 6 to 13 words. Each line must add something new and lead to the next: question, then answer; but, so, because. Never say "this is called..." before explaining the thing. No claims or benefits that are not in the facts. No repeating, no greetings.
 SCREEN TEXT (title, headline, label, from, to): Hinglish in English letters, 1 to 4 words, no full stop. Titles are Hinglish, not English: "Paisa Kahan Jata Hai?", "Asli Khel Time Ka", not "How It Works". A label names the thing itself ("Salary Slip", "Bade Paise Chahiye"), never "Step 1", "Myth", "Truth", "Good" or "Bad"
 
-FACTS: use only the facts given, plus everyday examples (chai, rent, phone, salary) without new numbers. Never promise returns, never name a company, fund or app to buy, never tell the viewer to buy something. Explain; do not advise.
+FACTS: keep words like "often" and "around" (अक्सर, क़रीब): never turn an estimate into a fixed rule. Use only the facts given, plus everyday examples (chai, rent, phone, salary) without new numbers. Never promise returns, never name a company, fund or app to buy, never tell the viewer to buy something. Explain; do not advise.
 
 STORY: hook = a shocking or personal question that makes people stop, not "kya aap jaante hain". Then 6 or 7 scenes: the problem, how it works, an everyday example, the surprising part, what to remember. outro = one-line takeaway plus asking to follow for more.
 About 105 spoken words in the whole video.

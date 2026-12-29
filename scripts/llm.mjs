@@ -39,7 +39,7 @@ async function gemini(system, user, schema, { temperature = 0.3 } = {}) {
       if (spent.has(model)) continue;
       const t = Date.now();
       const res = await fetch(`${GEMINI}/${model}:generateContent`, {
-        method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY }, signal: AbortSignal.timeout(100000),
+        method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY }, signal: AbortSignal.timeout(70000),
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: system + shape }] }, contents: [{ role: "user", parts: [{ text: user }] }],
           generationConfig: { temperature, maxOutputTokens: 16000, responseMimeType: "application/json", thinkingConfig: { thinkingLevel: "medium" } },

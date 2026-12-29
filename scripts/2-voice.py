@@ -6,7 +6,7 @@ import soundfile as sf
 script_file, out_dir, props_file = sys.argv[1:4]
 script = json.load(open(script_file, encoding="utf-8"))
 VOICE = os.environ.get("HINDI_VOICE", "hm_psi")  # Kokoro, the backup: also hm_omega, hf_alpha, hf_beta
-GEMINI_VOICE = os.environ.get("GEMINI_VOICE") or "Puck"
+GEMINI_VOICE = os.environ.get("GEMINI_VOICE") or "hi-in-podcaster-8"  # a Delhi radio host; ids: GET /v1beta/voices?language_code=hi-IN
 GEMINI_TTS = ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"]
 STYLE = "excited, fast-talking young Indian creator explaining money to a friend; playful, expressive, big ups and downs in pitch, quick pace"
 LEAD, GAP, TAIL = 0.2, 0.08, 0.16  # tight, for fast cuts

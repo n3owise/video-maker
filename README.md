@@ -18,21 +18,25 @@ education, not investment or tax advice.
 
 ## How it works
 
-1. `scripts/1-script.mjs`: Gemma 4 26B writes the script from the facts in the topic
+1. `scripts/1-script.mjs`: Gemini (free tier) writes the script from the facts in the topic
    line: `My topic | fact one ; fact two ; fact three`. Write facts yourself for anything
    that changes, such as tax slabs, GST rates and due dates. With no facts, it picks some
    from Wikipedia and checks each quote. Growth sums are worked out by code, not the LLM.
-2. `scripts/2-voice.py`: Kokoro speaks each line. `HINDI_VOICE` can be `hm_psi`
+2. `scripts/2-voice.py`: Gemini speaks the whole script in one request (`GEMINI_VOICE`)
+   and it is cut into lines. If that fails, Kokoro does it: `HINDI_VOICE` can be `hm_psi`
    (default), `hm_omega`, `hf_alpha` or `hf_beta`.
 3. `src/`: Remotion draws the scenes. `scripts/music.mjs` made the music loops.
 4. `scripts/3-upload.mjs`: uploads with the write-only link in the encrypted secret
    `OCI_UPLOAD_URL`. The link expires on 28 January 2027.
 
+The secret `GEMINI_API_KEY` is a free key from Google AI Studio. If Gemini is busy or its
+daily limit is used up, Gemma 4 26B is downloaded and writes the script instead (slower).
+
 ## Run it on a computer
 
 Needs Node 22+, uv, llama.cpp, about 16 GB of RAM, and in `models/`: a Gemma 4
 `.gguf`, `voice/kokoro.onnx` and `voice/voices.bin` (links are in the workflow file).
-Or set `LLM_URL` and `LLM_MODEL` to use another OpenAI-compatible server.
+With `GEMINI_API_KEY` set, the `.gguf` is only a backup. Or set `LLM_URL` and `LLM_MODEL` to use another OpenAI-compatible server.
 
     npm ci && uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requirements.txt
     npm run make -- "topic" --script     # stop after the script so you can edit it
