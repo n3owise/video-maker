@@ -34,6 +34,8 @@ const topics = () => readFileSync("topics.txt", "utf8").split(/\r?\n/).filter((r
 const names = () => topics().map((t, i) => `${i + 1}. ${t.split("|")[0].trim()}`).join("\n");
 const dispatch = (file, inputs) => execFileSync("gh", ["workflow", "run", file, "-R", REPO, "--json"], { input: JSON.stringify(inputs), stdio: ["pipe", "ignore", "inherit"] });
 
+const choice = (run) => ({ inline_keyboard: [[{ text: "✅ OK, post it", callback_data: `ok:${run}` }, { text: "❌ Skip", callback_data: `skip:${run}` }]] });
+
 const HELP = "Send me a topic and I will make a video about it (usually 3 to 10 minutes, up to 25 when the free AI is busy). I look for messages about every 10 minutes, sometimes later.\n\nFor exact facts, add them after a |\nExample: PPF kya hai | fact one ; fact two\n\n/next  make the next topic from the list\n/list  show the list\n/add <topic>  add to the list without making it now";
 
 /** What one message asks for. */
@@ -57,9 +59,10 @@ async function poll() {
     if (String(from?.id) !== OWNER || from.type !== "private") continue; // strangers get no answer
     if (u.callback_query) {
       const q = u.callback_query, id = q.data?.match(/^ok:(\d+)$/)?.[1], ok = Boolean(id);
-      if (!ok && q.data !== "skip") continue;
+      const [, what, run] = q.data?.match(/^(skip|undo):(\d+)$/) ?? [];
+      if (!ok && !what && q.data !== "skip") continue;
       await tg("answerCallbackQuery", { callback_query_id: q.id }).catch(() => {}); // too old after a while
-      await tg("editMessageReplyMarkup", { chat_id: OWNER, message_id: q.message.message_id, reply_markup: { inline_keyboard: [[{ text: ok ? "✅ Approved" : "❌ Skipped", callback_data: "none" }]] } }).catch(() => {});
+      await tg("editMessageReplyMarkup", { chat_id: OWNER, message_id: q.message.message_id, reply_markup: what === "undo" ? choice(run) : { inline_keyboard: [[{ text: ok ? "✅ Approved" : "❌ Skipped", callback_data: "none" }, ...(run ? [{ text: "↩️ Undo", callback_data: `undo:${run}` }] : [])]] } }).catch(() => {});
       if (ok && !approved.has(id)) { approved.add(id); dispatch("post.yml", { run_id: id }); await say("Approved. Posting it now, I will send you the links."); }
       continue;
     }
@@ -87,7 +90,7 @@ async function send(video, postFile, run) {
   if (p.warnings?.length) await say(`⚠️ Please check these before you post:\n\n${p.warnings.map((w) => `- ${w}`).join("\n")}`.slice(0, 4000));
   f.set("chat_id", OWNER); f.set("caption", `${p.youtube_title}\n\nCheck the facts. OK posts it publicly on YouTube and Instagram.`.slice(0, 1000));
   f.set("supports_streaming", "true"); f.set("width", "1080"); f.set("height", "1920");
-  f.set("reply_markup", JSON.stringify({ inline_keyboard: [[{ text: "✅ OK, post it", callback_data: `ok:${run}` }, { text: "❌ Skip", callback_data: "skip" }]] }));
+  f.set("reply_markup", JSON.stringify(choice(run)));
   f.set("video", new Blob([readFileSync(video)], { type: "video/mp4" }), basename(video)); // bots may send up to 50 MB
   await tg("sendVideo", f);
   console.log("  sent to Telegram");

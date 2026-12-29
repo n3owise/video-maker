@@ -149,10 +149,10 @@ const checkSchema = obj({ problems: list(obj({ line: int(1, 30), why: str(200, 5
 const CHECK = `You are a strict fact checker for short Indian finance videos, spoken in Hinglish. You get the facts and the numbered lines a voice will say, one after another, with no subtitles. List only real problems, at most 6:
 - a line says something the facts do not support, or that is wrong or outdated in India
 - a line is too broad ("anyone", "always") when the rule has limits, or implies that one group cannot use something it can use
-- a line tells the viewer what to choose, buy or do with their money (asking to follow is fine)
+- a line tells the viewer what to choose, buy or do with their money (asking to follow is fine, and so is explaining a rule or limit, such as the smallest yearly deposit, or saying "understand it first")
 - a wrong belief is said without making clear that people wrongly believe it
 - a listener cannot tell what the line is about ("this is only for...") or it contradicts another line
-Lines marked (sum) are worked out by a program: skip them. Style is not a problem. If all is fine, return an empty list. why: one short plain English sentence that says what to change.`;
+Lines marked (sum) are worked out by a program: skip them. Style is not a problem, and neither is leaving something out. If all is fine, return an empty list. why: one short plain English sentence that says what to change.`;
 
 const SYSTEM = `You write viral but honest 35-second Hinglish finance Shorts for young Indians. Fast motion graphics show what the voice says; there are no subtitles.
 
@@ -234,6 +234,7 @@ export async function writeScript(line, outFile) {
     }
     if (best) { s = best.s; bad = []; } // the version with the fewest problems
     if (bad.length) throw new Error(`Script still had problems: ${bad.join("; ")}`);
+    for (const k of ["description", "instagram_caption"]) s.post[k] = s.post[k].replace(/#[\p{L}\p{N}_]+/gu, "").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim(); // hashtags are added once, below
     const { post } = s, tags = [...new Set([...post.hashtags, "Shorts"])].map((t) => `#${t}`).join(" ");
     const note = "Yeh video AI ki madad se bana hai. Sirf education ke liye, investment ya tax advice nahi.";
     const out = {
