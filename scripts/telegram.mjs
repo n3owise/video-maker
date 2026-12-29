@@ -13,7 +13,18 @@ import { pathToFileURL } from "node:url";
 const { TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_CHAT_ID: OWNER, GITHUB_REPOSITORY: REPO } = process.env;
 async function tg(method, body) {
   const form = body instanceof FormData;
-  const res = await fetch(`https://api.telegram.org/bot${TOKEN}/${method}`, { method: "POST", ...(form ? { body } : { body: JSON.stringify(body ?? {}), headers: { "content-type": "application/json" } }), signal: AbortSignal.timeout(120000) }).catch(() => { throw new Error(`Telegram ${method}: no answer`); });
+  let res;
+  for (let i = 1; !res; i++) {
+    try {
+      res = await fetch(`https://api.telegram.org/bot${TOKEN}/${method}`, { method: "POST", ...(form ? { body } : { body: JSON.stringify(body ?? {}), headers: { "content-type": "application/json" } }), signal: AbortSignal.timeout(120000) });
+    } catch (e) {
+      // The connection sometimes drops for a moment. After a timeout the message may have arrived, so do not send it twice.
+      const why = e.cause?.code ?? e.name;
+      if (i === 5 || e.name === "TimeoutError") throw new Error(`Telegram ${method}: no answer (${why})`);
+      console.log(`  Telegram ${method}: no connection (${why}), trying again`);
+      await new Promise((r) => setTimeout(r, i * (Number(process.env.TG_WAIT) || 3000)));
+    }
+  }
   const d = await res.json().catch(() => ({}));
   if (!d.ok) throw new Error(`Telegram ${method}: error ${d.error_code ?? res.status}`);
   return d.result;
