@@ -1,2 +1,3 @@
 # Finished videos
 - 2026-12-29: ब्लैक होल कैसे बनता है (`2026-12-29-black-hole-formation-process.mp4`)
+- 2026-12-29: SIP kya hai aur kaise kaam karta hai (`2026-12-29-sip-ka-asli-game.mp4`)
