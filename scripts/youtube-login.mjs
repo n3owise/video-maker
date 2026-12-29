@@ -29,7 +29,7 @@ const server = createServer().listen(0, "127.0.0.1", () => {
       if (!t.refresh_token) return end("Google gave no lasting key. Please run this again.", 1);
       const me = await fetch("https://www.googleapis.com/youtube/v3/channels?part=id,snippet&mine=true", { headers: { authorization: `Bearer ${t.access_token}` } }).then((r) => r.json());
       if (me.items?.[0]?.id !== CHANNEL) return end(`That is "${me.items?.[0]?.snippet.title ?? "no channel"}", not MR. Finance Guru. Nothing was saved. Run it again and choose the other channel.`, 1);
-      for (const [name, input] of [["YT_CLIENT_ID", client_id], ["YT_CLIENT_SECRET", client_secret], ["YT_REFRESH_TOKEN", t.refresh_token]]) execFileSync("gh", ["secret", "set", name], { input, stdio: ["pipe", "ignore", "inherit"] });
+      for (const [name, input] of [["YT_CLIENT_ID", client_id], ["YT_CLIENT_SECRET", client_secret], ["YT_REFRESH_TOKEN", t.refresh_token]]) execFileSync("gh", ["secret", "set", name, "-R", "n3owise/video-maker"], { input, stdio: ["pipe", "ignore", "inherit"] });
       end("Connected to MR. Finance Guru. You can close this page.", 0);
     } catch (e) { end(`Something went wrong: ${e.message.slice(0, 100)}`, 1); }
   });
