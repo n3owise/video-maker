@@ -4,3 +4,4 @@
 - 2026-12-29: Inflation tumhare paise ko kaise chhota karti hai (`2026-12-29-inflation-money-value.mp4`)
 - 2026-12-29: Stock market kya hai aur kaise chalta hai (`2026-12-29-stock-market-basics.mp4`)
 - 2026-12-29: ITR kya hai aur kyun file karte hain (`2026-12-29-itr-ka-asli-khel.mp4`)
+- 2026-12-30: GST kya hai, simple mein (`2026-12-30-gst-kya-hai-simple.mp4`)
