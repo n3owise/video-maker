@@ -1,15 +1,19 @@
 name: Make a video
+run-name: ${{ (github.event_name == 'schedule' || inputs.daily) && 'Daily video' || 'Make a video' }}
 
 on:
-  schedule: # one video a day from topics.txt, about 6 pm in India
-    - cron: "3 12 * * *" # 5:33 pm in India
-    - cron: "47 12 * * *" # GitHub sometimes skips or delays a start: two more tries, which stop if today's video exists
-    - cron: "47 13 * * *"
+  # scripts/telegram-watch.gs starts one video a day from topics.txt, about 6 pm in India.
+  schedule: # only a backup, GitHub often skips these; it stops if today's video exists
+    - cron: "17 15 * * *" # 8:47 pm in India
   workflow_dispatch:
     inputs:
       topic:
         description: Leave empty to use the next topic in topics.txt
         required: false
+      daily:
+        description: This is the video of the day (stops if it is already made)
+        type: boolean
+        default: false
       public_copy:
         description: Also attach the video to this public run for 1 day
         type: boolean
@@ -20,7 +24,7 @@ permissions:
   actions: read # to see whether today's video exists
 
 concurrency:
-  group: make-video-${{ github.event_name }} # the daily video never pushes out one you asked for
+  group: make-video-${{ (github.event_name == 'schedule' || inputs.daily) && 'daily' || 'asked' }} # the daily video never pushes out one you asked for
 
 jobs:
   make:
@@ -39,9 +43,10 @@ jobs:
         id: pick
         env:
           TYPED: ${{ inputs.topic }}
+          DAILY: ${{ github.event_name == 'schedule' || inputs.daily }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = schedule ] && bash scripts/made-today.sh schedule; then echo "Today's video is already made"; exit 0; fi
+          if [ "$DAILY" = true ] && bash scripts/made-today.sh; then echo "Today's video is already made"; exit 0; fi
           topic="${TYPED:-$(node scripts/queue.mjs next)}"
           if [ -z "$topic" ]; then echo "::warning::topics.txt is empty. Add topics to get more videos."; exit 0; fi
           { echo "topic<<END_OF_TOPIC"; printf '%s\n' "$topic"; echo "END_OF_TOPIC"; } >> "$GITHUB_OUTPUT"
