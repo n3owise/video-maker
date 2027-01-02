@@ -7,3 +7,4 @@
 - 2026-12-30: GST kya hai, simple mein (`2026-12-30-gst-kya-hai-simple.mp4`)
 - 2026-12-31: 50-30-20 rule se salary kaise bachayein (`2026-12-31-salary-saving-rule.mp4`)
 - 2027-01-01: Emergency fund kya hai aur kitna hona chahiye (`2027-01-01-emergency-fund.mp4`)
+- 2027-01-02: Credit card ka minimum due trap (`2027-01-02-credit-card-minimum-due.mp4`)
