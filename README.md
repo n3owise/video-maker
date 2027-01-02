@@ -7,13 +7,13 @@ motion graphics, voiceover, music and sound effects. Runs free on GitHub Actions
 
 Add topics to `topics.txt`, one per line, in Hindi, English or Hinglish. Each
 run takes the top one, makes the video and a text file with a YouTube title,
-description and Instagram caption, uploads both to a private Oracle bucket and moves the topic to `done.md`. One topic a day is made at about 6 pm in India (started by `scripts/telegram-watch.gs`, up to three tries; GitHub's own timer is only a backup), and nothing is posted until you tap OK in Telegram. A topic that fails goes to the end of the list.
+description and Instagram caption, uploads both to a private Oracle bucket and moves the topic to `done.md`. One topic a day is made at about 6 pm in India (started by `scripts/telegram-watch.gs`, up to three tries; GitHub's own timer is only a backup), and it is posted on YouTube and Instagram by itself when the AI fact check finds no problem. If the check finds something or cannot run, the video waits for your OK in Telegram and the next try makes another topic. Videos you ask for in Telegram always wait for your OK. A topic that fails goes to the end of the list.
 
 To make one now: Actions > **Make a video** > **Run workflow**. Leave the topic empty
 to use the list, or type one.
 
-This repository is public, so topics, scripts and logs can be seen by anyone. Nobody
-checks a video before it is uploaded: watch it before posting. Videos are general
+This repository is public, so topics, scripts and logs can be seen by anyone. Only
+an AI checks the daily video before it is posted, and it can miss mistakes. Videos are general
 education, not investment or tax advice.
 
 ## How it works

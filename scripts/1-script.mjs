@@ -219,8 +219,9 @@ export async function writeScript(line, outFile) {
       for (const x of s.scenes) if (x.type === "myth" && !/सोच|कह|मान|लगता/.test(x.items[0].say)) bad.push(`The wrong belief must start with "लोग सोचते हैं" or "सब कहते हैं": "${x.items[0].say}"`);
       if (!bad.length) {
         const all = lines(s), sums = s.scenes.filter((x) => x.type === "growth").flatMap((x) => x.items);
-        const found = await ask(CHECK, `${user}\n\nLines:\n${all.map((l, n) => `${n + 1}. ${sums.includes(l) ? "(sum) " : ""}${l.say}`).join("\n")}`, checkSchema, { temperature: 0.1, max: 700 })
+        const check = () => ask(CHECK, `${user}\n\nLines:\n${all.map((l, n) => `${n + 1}. ${sums.includes(l) ? "(sum) " : ""}${l.say}`).join("\n")}`, checkSchema, { temperature: 0.1, max: 700 })
           .then((c) => c.problems.map((x) => `"${all[x.line - 1]?.say ?? "script"}": ${x.why}`), () => null);
+        const found = await check() ?? (await new Promise((r) => setTimeout(r, 60000)), await check()); // the free AI is often busy for a moment
         const warnings = found ?? ["The automatic fact check could not run. Please check every line yourself."];
         console.log(`  fact check: ${found ? `${found.length} problems` : "did not run"}${found?.length ? ` - ${found.join("; ")}` : ""}`);
         if (!best || warnings.length <= best.warnings.length) best = { s: structuredClone(s), warnings };

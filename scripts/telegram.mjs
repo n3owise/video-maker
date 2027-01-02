@@ -1,6 +1,6 @@
 // The Telegram side. Needs TELEGRAM_BOT_TOKEN, and TELEGRAM_CHAT_ID (the only chat it obeys).
 //   node scripts/telegram.mjs poll                 read new messages and button taps
-//   node scripts/telegram.mjs send <video> <post.json> <run id>    send a finished video with buttons
+//   node scripts/telegram.mjs send <video> <post.json> <run id> [true]    send a finished video with buttons (true: it is being posted already)
 //   node scripts/telegram.mjs posted <result> <run id> <failed>    say where it was posted
 //   node scripts/telegram.mjs say "<message>"
 //   node scripts/telegram.mjs link <code> <file>   write the chat id of whoever sent "/start <code>" to a file
@@ -82,15 +82,15 @@ async function poll() {
   console.log(`${updates.length} updates`);
 }
 
-async function send(video, postFile, run) {
+async function send(video, postFile, run, auto) {
   const p = JSON.parse(readFileSync(postFile, "utf8")), f = new FormData();
   await say(`Script:\n\n${p.script.join("\n")}`.slice(0, 4000));
   await say(`YouTube description:\n\n${p.youtube_description}`.slice(0, 4000));
   await say(`Instagram caption:\n\n${p.instagram_caption}`.slice(0, 4000));
   if (p.warnings?.length) await say(`⚠️ Please check these before you post:\n\n${p.warnings.map((w) => `- ${w}`).join("\n")}`.slice(0, 4000));
-  f.set("chat_id", OWNER); f.set("caption", `${p.youtube_title}\n\nCheck the facts. OK posts it publicly on YouTube and Instagram.`.slice(0, 1000));
+  f.set("chat_id", OWNER); f.set("caption", `${p.youtube_title}\n\n${auto === "true" ? "The fact check found no problems, so this is being posted now. The links come next." : "Check the facts. OK posts it publicly on YouTube and Instagram."}`.slice(0, 1000));
   f.set("supports_streaming", "true"); f.set("width", "1080"); f.set("height", "1920");
-  f.set("reply_markup", JSON.stringify(choice(run)));
+  if (auto !== "true") f.set("reply_markup", JSON.stringify(choice(run)));
   f.set("video", new Blob([readFileSync(video)], { type: "video/mp4" }), basename(video)); // bots may send up to 50 MB
   await tg("sendVideo", f);
   console.log("  sent to Telegram");

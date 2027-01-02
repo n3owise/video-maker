@@ -21,7 +21,7 @@ on:
 
 permissions:
   contents: write # to tick topics off the list
-  actions: read # to see whether today's video exists
+  actions: write # to see whether today's video exists, and to start posting it
 
 concurrency:
   group: make-video-${{ (github.event_name == 'schedule' || inputs.daily) && 'daily' || 'asked' }} # the daily video never pushes out one you asked for
@@ -99,7 +99,7 @@ jobs:
           test -n "$OCI_UPLOAD_URL" || { echo "::error::The OCI_UPLOAD_URL secret is missing"; exit 1; }
           npm run -s make -- "$TOPIC"
 
-      # Kept until you tap OK. The repository is public, so signed-in GitHub users could download it.
+      # Kept for posting. The repository is public, so signed-in GitHub users could download it.
       - name: Keep it for posting
         if: steps.video.outcome == 'success'
         uses: actions/upload-artifact@v7
@@ -110,6 +110,21 @@ jobs:
             out/*/post.json
           retention-days: 14
 
+      # The video of the day is posted by itself when the fact check ran and found nothing.
+      # Otherwise it waits for your OK in Telegram, and the next try of the day makes another topic.
+      - name: Can it be posted without an OK?
+        id: auto
+        if: steps.video.outcome == 'success' && (github.event_name == 'schedule' || inputs.daily)
+        run: |
+          if jq -e '.warnings == []' out/*/post.json > /dev/null; then echo "yes=true" >> "$GITHUB_OUTPUT"; date -u > auto.txt; else echo "It has warnings, so it waits for an OK"; fi
+      - name: Note that today's video is made
+        if: steps.auto.outputs.yes
+        uses: actions/upload-artifact@v7
+        with:
+          name: auto
+          path: auto.txt
+          retention-days: 3
+
       - name: Send it to Telegram
         if: always() && steps.pick.outputs.topic
         env:
@@ -117,9 +132,16 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           FILE: ${{ steps.video.outputs.file }}
           RESULT: ${{ steps.video.outcome }}
+          AUTO: ${{ steps.auto.outputs.yes }}
         run: |
-          if [ "$RESULT" = success ]; then job="${FILE%.mp4}"; node scripts/telegram.mjs send "out/$job/$FILE" "out/$job/post.json" "$GITHUB_RUN_ID"
+          if [ "$RESULT" = success ]; then job="${FILE%.mp4}"; node scripts/telegram.mjs send "out/$job/$FILE" "out/$job/post.json" "$GITHUB_RUN_ID" "$AUTO"
           else node scripts/telegram.mjs say "Sorry, this video could not be made. Please try again, or add your own facts after a | in the topic."; fi
+
+      - name: Post it
+        if: always() && steps.auto.outputs.yes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run post.yml -R "$GITHUB_REPOSITORY" -f run_id="$GITHUB_RUN_ID"
 
       # Finished topics move to done.md; a failed one goes to the end of the list.
       - name: Update the topic list
@@ -140,6 +162,15 @@ jobs:
             sleep 3
           done
           exit 1
+
+      - name: Say when topics run low
+        if: always() && steps.pick.outputs.topic && !inputs.topic
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          n=$(grep -cvE '^[[:space:]]*(#|$)' topics.txt || true)
+          if [ "$n" -le 5 ]; then node scripts/telegram.mjs say "Only $n topics are left on the list. Add more with /add, or the daily videos will stop."; fi
 
       - name: Attach a public copy
         if: inputs.public_copy && steps.video.outcome == 'success'
